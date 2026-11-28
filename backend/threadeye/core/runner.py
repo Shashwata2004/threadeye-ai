@@ -89,6 +89,7 @@ class ManualDefect:
     note: str | None = None
     roll_box: RollBox | None = None
     bbox_px: tuple[float, float, float, float] | None = None
+    prior_review: bool = False
 
     @property
     def box(self) -> RollBox:
@@ -107,6 +108,11 @@ class _Progress:
     yards_inspected: float = 0.0
     last_state: str | None = None
     sampled_positions: list[FramePosition] = field(default_factory=list)
+
+
+def same_review_location(a: RollBox, b: RollBox) -> bool:
+    """Match by overlap, or a small tolerance for tiny boxes on unchanged footage."""
+    return a.iou(b) >= 0.3 or a.center_distance_cm(b) <= 0.5
 
 
 KeyFn = Callable[[str, str], str]
@@ -148,6 +154,7 @@ class Runner:
         self.states: dict[int, DefectState] = {}
         self.manual: list[ManualDefect] = []
         self.manual_states: dict[str, DefectState] = {}
+        self.prior_reviews: list[ManualDefect] = []
         self.checkpoint = -1
         self._progress = _Progress()
         self._emitted: dict[str, dict[str, Any]] = {}
@@ -220,19 +227,19 @@ class Runner:
         how = "drawn on the video" if drawn else "entered by hand"
         return {
             "defect_no": m.defect_no,
-            "origin": "manual",
+            "origin": "review" if m.prior_review else "manual",
             "predicted_cls": m.cls,
             "current_cls": state.reclassified_to or m.cls,
-            "kind": "defect",
+            "kind": "nondefect" if m.prior_review and state.status == "rejected" else "defect",
             "nondefect_category": None,
             "uncertain": None,
             "status": state.status,
             "reject_reason": state.reject_reason,
-            "start_yd": round(box.start_yd, 4),
-            "end_yd": round(box.end_yd, 4),
-            "center_yd": round(m.center_yd, 4),
-            "across_start_cm": round(box.across_start_cm, 2),
-            "across_end_cm": round(box.across_end_cm, 2),
+            "start_yd": box.start_yd,
+            "end_yd": box.end_yd,
+            "center_yd": m.center_yd,
+            "across_start_cm": box.across_start_cm,
+            "across_end_cm": box.across_end_cm,
             "length_in": round(state.length_override_in or m.length_in, 3),
             "length_source": "pixels" if drawn and not state.length_override_in else "inspector",
             "is_running": False,
@@ -240,11 +247,36 @@ class Runner:
             "first_frame": m.frame,
             "last_frame": m.frame,
             "best_frame": m.frame,
-            "best_bbox_px": [round(v, 1) for v in m.bbox_px] if m.bbox_px else None,
-            "explanation": f"Added by the inspector, {how} (missed by the detector){note}",
+            "best_bbox_px": list(m.bbox_px) if m.bbox_px else None,
+            "explanation": None if m.prior_review else f"Added by the inspector, {how} (missed by the detector){note}",
             "points": points,
-            "provider": "inspector",
+            "provider": None if m.prior_review else "inspector",
         }
+
+    def load_prior_reviews(self, reviews: Iterable[Mapping[str, Any]]) -> None:
+        """Load the immutable video review snapshot before restoring inspection events."""
+        for index, review in enumerate(reviews, 1):
+            box = RollBox(*review["box"])
+            item = ManualDefect(
+                defect_no=f"R-{index:02d}",
+                cls=review["cls"],
+                center_yd=box.center_yd,
+                across_cm=box.across_center_cm,
+                length_in=review["length_in"],
+                frame=review["frame"],
+                roll_box=box,
+                prior_review=True,
+            )
+            self.manual.append(item)
+            self.prior_reviews.append(item)
+            self.manual_states[item.defect_no] = DefectState(
+                status=review["status"],
+                reject_reason=review.get("reason"),
+                length_override_in=item.length_in,
+            )
+
+    def _visible_manual(self) -> list[ManualDefect]:
+        return [m for m in self.manual if not m.prior_review or m.box.start_yd <= self.yards_inspected]
 
     # ------------------------------------------------------------------------------------ main loop
     def _ingest(self, pos: FramePosition, det: Mapping[str, Any], scale: float) -> tuple[DefectTrack, bool]:
@@ -327,6 +359,14 @@ class Runner:
                         "explanation": det.explanation,
                         "bbox_px": [round(v, 1) for v in det.bbox_px],
                     }
+                    if self.prior_reviews:
+                        candidate = view_to_roll(det.bbox_px, pos, self.calibration, scale)
+                        reviewed = next((r for r in self.prior_reviews if same_review_location(r.box, candidate)), None)
+                        if reviewed:
+                            raw["suppressed_by_review"] = reviewed.defect_no
+                            mapped.append(raw)
+                            shows_defect = True  # keep frame evidence for the carried box
+                            continue
                     track, is_new = self._ingest(pos, raw, scale)
                     shows_defect = shows_defect or self._verdict(track).category is None
                     if is_new:
@@ -423,7 +463,8 @@ class Runner:
     def _is_nondefect(self, defect_no: str) -> bool:
         track = self._track(defect_no)
         if track is None:
-            return False
+            manual = self._manual(defect_no)
+            return bool(manual and manual.prior_review and self.manual_states[defect_no].status == "rejected")
         state = self.states.get(track.track_no, DefectState())
         return bool(self._verdict(track).category) and not state.promoted
 
@@ -433,7 +474,7 @@ class Runner:
         if action not in DECISION_ACTIONS:
             raise DecisionError(f"unknown action {action!r}")
         if action == "manual":
-            number = defect_no or f"M-{len(self.manual) + 1:02d}"
+            number = defect_no or f"M-{len(self.manual) - len(self.prior_reviews) + 1:02d}"
             self.manual.append(self._manual_defect(number, decision))
             self.manual_states[number] = DefectState(status="confirmed")
             return number
@@ -449,7 +490,7 @@ class Runner:
             is_nondefect = bool(self._verdict(track).category) and not state.promoted
         else:
             state = self.manual_states.setdefault(defect_no, DefectState(status="confirmed"))
-            is_nondefect = False
+            is_nondefect = self._is_nondefect(defect_no)
 
         if strict and is_nondefect and action not in {"promote", "reopen"}:
             raise DecisionError("this is a non-defect: promote it to a defect first")
@@ -465,7 +506,9 @@ class Runner:
                 raise DecisionError("only non-defects can be promoted")
             state.promoted = True
             to_cls = decision.get("to_cls")
-            current = state.reclassified_to or (self.taxonomy.resolve(track.cls) if track else "other_defect")
+            current = state.reclassified_to or (
+                self.taxonomy.resolve(track.cls) if track else manual.cls if manual else "other_defect"
+            )
             if to_cls:
                 state.reclassified_to = self._defect_class(to_cls)
             elif self.taxonomy.is_nondefect(current):
@@ -486,10 +529,18 @@ class Runner:
             if not 0 <= frame < len(self.track):
                 raise DecisionError(f"frame {frame} is outside this roll")
             x0, y0, x1, y1 = (float(v) for v in decision["bbox_px"])
-            clipped = clip_to_view((min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)), self.calibration)
-            if clipped is None or clipped[2] - clipped[0] < 2 or clipped[3] - clipped[1] < 2:
+            drawn = (min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1))
+            clipped = clip_to_view(drawn, self.calibration)
+            if clipped is None:
                 raise DecisionError("draw the box around the defect, inside the camera view")
-            box = view_to_roll(clipped, self.track[frame], self.calibration)
+            view_frame = decision.get("line_scan_view_frame")
+            geometry = clipped
+            if view_frame is not None:
+                self._check_line_scan_box(drawn, frame, int(view_frame))
+                geometry = drawn
+            if geometry[2] - geometry[0] < 2 or geometry[3] - geometry[1] < 2:
+                raise DecisionError("draw the box around the defect, inside the camera view")
+            box = view_to_roll(geometry, self.track[frame], self.calibration)
             length = decision.get("length_in")
             return ManualDefect(
                 defect_no=number,
@@ -513,6 +564,20 @@ class Runner:
             frame=frame,
             note=note,
         )
+
+    def _check_line_scan_box(self, box: tuple[float, float, float, float], frame: int, view_frame: int) -> None:
+        vx, vy, width, height = self.calibration.view_region
+        if width <= 4 * height or not frame <= view_frame < len(self.track):
+            raise DecisionError("invalid line-scan view frame")
+        history = max(0, int((vx + width) * 9 / 16 + 0.5) - (height + vy + 36))
+        anchor = self.track[frame].roll_y_top_px
+        top = self.track[view_frame].roll_y_top_px
+        x0, y0, x1, y1 = box
+        center = (y0 + y1) / 2
+        if not (0 <= x0 < x1 <= width and 0 <= center < height):
+            raise DecisionError("draw the box on the visible fabric")
+        if y0 + anchor < max(top - history, self.track[0].roll_y_top_px) - 0.01 or y1 + anchor > top + height + 0.01:
+            raise DecisionError("draw the box on the visible fabric")
 
     def _defect_class(self, cls: str) -> str:
         resolved = self.taxonomy.resolve(str(cls))
@@ -546,7 +611,7 @@ class Runner:
         out: dict[str, dict[str, Any]] = {}
         for t in self.deduper.tracks:
             out[t.defect_no] = self._with_score(self.defect_view(t), score)
-        for m in self.manual:
+        for m in self._visible_manual():
             out[m.defect_no] = self._with_score(self.manual_view(m), score)
         return out
 
@@ -590,7 +655,8 @@ class Runner:
                 pos = self.track[int(payload["frame"])]
                 scale = float(payload.get("image_scale") or 1.0)
                 for det in payload["detections"]:
-                    self._ingest(pos, det, scale)
+                    if not det.get("suppressed_by_review"):
+                        self._ingest(pos, det, scale)
                     progress.detections += 1
             elif type_ == "frame.sampled":
                 progress.frames_sampled += 1
@@ -618,8 +684,9 @@ class Runner:
 
     def scorable(self) -> list[ScorableDefect]:
         out = []
-        views = [self.defect_view(t) for t in self.deduper.tracks] + [self.manual_view(m) for m in self.manual]
-        boxes = [t.box for t in self.deduper.tracks] + [m.box for m in self.manual]
+        manual = self._visible_manual()
+        views = [self.defect_view(t) for t in self.deduper.tracks] + [self.manual_view(m) for m in manual]
+        boxes = [t.box for t in self.deduper.tracks] + [m.box for m in manual]
         for view, box in zip(views, boxes, strict=True):
             cls = view["current_cls"]
             dc = self.taxonomy.classes.get(cls)

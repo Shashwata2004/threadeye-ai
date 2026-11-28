@@ -9,7 +9,7 @@ const ROLL = "TE-000004";
 
 async function mockInspections(page: Page, {readOnly = false, fail = false} = {}) {
   let aborted = false;
-  const requests: {aborts: number; createdRoll: string | null} = {aborts: 0, createdRoll: null};
+  const requests = {aborts: 0, createdRoll: null as string | null, requiresTrainedDetector: false};
   const item = {id: OLD_ID, roll_id: OLD_ID, roll_code: ROLL, status: "created", system_verdict: null,
     inspector: "Test inspector", model_outdated: false, checkpoint_frame: -1};
   await page.route("**/health", (route) => route.fulfill({json: {
@@ -32,7 +32,9 @@ async function mockInspections(page: Page, {readOnly = false, fail = false} = {}
     }
     if (url.pathname === "/api/v1/inspections") {
       if (request.method() === "POST") {
-        requests.createdRoll = request.postDataJSON().roll_code;
+        const body = request.postDataJSON();
+        requests.createdRoll = body.roll_code;
+        requests.requiresTrainedDetector = body.require_trained_detector === true;
         return route.fulfill({status: 201, json: {id: NEW_ID}});
       }
       return route.fulfill({json: aborted ? (url.searchParams.has("open_only") ? [] : [{...item, status: "aborted"}]) : [item]});
@@ -41,6 +43,36 @@ async function mockInspections(page: Page, {readOnly = false, fail = false} = {}
   });
   return requests;
 }
+
+test("changing challans clears the selected roll before loading", async ({page, context, baseURL}) => {
+  await context.addCookies([{name: "te_session", value: "ui-test", url: baseURL!}]);
+  const requests = await mockInspections(page);
+  await page.route("**/api/v1/lots", (route) => route.fulfill({json: [
+    {id: OLD_ID, challan_no: "CH-01", supplier: {name: "Sample Mill"}},
+    {id: NEW_ID, challan_no: "CH-02", supplier: {name: "Sample Mill"}},
+  ]}));
+  await page.route("**/api/v1/rolls?*", (route) => {
+    const lot = new URL(route.request().url()).searchParams.get("lot_id");
+    return route.fulfill({json: [{id: lot, roll_code: lot === OLD_ID ? "CH-01-R01" : "CH-02-R01"}]});
+  });
+  await page.goto("/inspect");
+  const challan = page.getByTestId("inspection-challan");
+  const roll = page.getByTestId("inspection-roll");
+  const load = page.getByTestId("load-roll");
+  await expect(roll).toHaveCount(0);
+  await challan.selectOption(OLD_ID);
+  await roll.selectOption("CH-01-R01");
+  await expect(load).toBeEnabled();
+  await challan.selectOption(NEW_ID);
+  await expect(roll.locator('option[value="CH-02-R01"]')).toBeAttached();
+  await expect(roll.locator('option[value="CH-01-R01"]')).toHaveCount(0);
+  await expect(load).toBeDisabled();
+  await roll.selectOption("CH-02-R01");
+  await load.click();
+  await page.waitForURL(`**/inspect/${NEW_ID}`);
+  expect(requests.createdRoll).toBe("CH-02-R01");
+  expect(requests.requiresTrainedDetector).toBe(true);
+});
 
 for (const [locale, messages] of [["en", en], ["bn", bn]] as const) {
   test(`unfinished inspection can be cancelled and loaded again (${locale})`, async ({page, context, baseURL}) => {

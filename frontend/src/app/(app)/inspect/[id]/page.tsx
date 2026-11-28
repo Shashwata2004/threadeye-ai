@@ -100,9 +100,10 @@ export default function LiveInspectionPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  const [yardPosition, setYardPosition] = useState("");
   const [manualCls, setManualCls] = useState<string>("hole");
   /** The box drawn around a missed defect, and the frame it was drawn on. */
-  const [draft, setDraft] = useState<{ frame: number; box: ViewBox } | null>(null);
+  const [draft, setDraft] = useState<{ frame: number; box: ViewBox; lineScanViewFrame?: number } | null>(null);
   const [confirmAllAsk, setConfirmAllAsk] = useState(false);
 
   const canRun = hasPerm(me, "inspections.run");
@@ -270,7 +271,7 @@ export default function LiveInspectionPage() {
         return;
       }
       frameRef.current = f;
-      if (!drivingRef.current || !track) return;
+      if (!drivingRef.current || !track || ended) return;
       // Evidence photos: at each frame of the sampling plan, and whenever the fabric has moved 40 % of a
       // view since the last photo. Browsers may skip video frames (fast demo speeds, busy laptops), so
       // the travel rule guarantees every defect is fully inside at least one photo.
@@ -290,7 +291,7 @@ export default function LiveInspectionPage() {
         });
       }
     },
-    [samples, track],
+    [samples, track, ended],
   );
 
   // ------------------------------------------------------------------------- lifecycle
@@ -512,6 +513,14 @@ export default function LiveInspectionPage() {
     setDraft(null);
   }
 
+  function jumpToYard() {
+    if (!track) return;
+    const yards = Number(yardPosition);
+    if (!yardPosition.trim() || !Number.isFinite(yards) || yards < 0 || yards > track.roll_length_yd) return;
+    setDraft(null);
+    videoRef.current?.seekYards(yards);
+  }
+
   async function addManual() {
     if (!draft) return;
     setBusy(true);
@@ -519,7 +528,10 @@ export default function LiveInspectionPage() {
     const { error: err, response } = await api.POST("/api/v1/inspections/{inspection_id}/defects", {
       params: { path: { inspection_id: id } },
       headers: { "Idempotency-Key": idempotencyKey() },
-      body: { cls: manualCls, frame: draft.frame, bbox_px: draft.box, capture: capture ?? undefined },
+      body: {
+        cls: manualCls, frame: draft.frame, bbox_px: draft.box,
+        line_scan_view_frame: draft.lineScanViewFrame, capture: capture ?? undefined,
+      },
     });
     setBusy(false);
     if (err) {
@@ -595,7 +607,7 @@ export default function LiveInspectionPage() {
     setDraft(null);
     const lastFrame = track.frame_count - 1;
     // Done = the video has shown the whole roll (the server may have finished processing earlier).
-    const done = insp?.status === "completed" || (checkpointRef.current >= lastFrame && frameRef.current >= lastFrame - 1);
+    const done = insp?.status === "completed" || (checkpointRef.current >= lastFrame && (ended || frameRef.current >= lastFrame - 1));
     if (done) {
       // Review replay after the roll has run: only the video plays again (with its boxes). The
       // inspection is not touched: no frames are processed, no photos taken.
@@ -609,7 +621,7 @@ export default function LiveInspectionPage() {
     if (driving && !video.paused) void pause();
     else void begin();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [driving, insp, track, rate, samples]);
+  }, [driving, ended, insp, track, rate, samples]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -662,6 +674,7 @@ export default function LiveInspectionPage() {
   const stopped = track.state[frame] === "stopped";
   const atEnd = checkpoint >= track.frame_count - 1 && (ended || frame >= track.frame_count - 2);
   const finished = atEnd || status === "completed";
+  const scrollReview = !!track.video_url && !playing && (status === "completed" || (ended && atEnd));
   const leaseElsewhere = insp.lease_held_elsewhere && !driving;
   // Where the inspector will continue: the fabric on screen (the server's checkpoint may be ahead of it).
   const resumeYd = (played ? (track.bottom_yd[frame] ?? 0) : insp.checkpoint_yd).toFixed(2);
@@ -750,6 +763,7 @@ export default function LiveInspectionPage() {
 
       <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="min-w-0 space-y-2">
+          {scrollReview && <p className="text-sm text-slate-600">{t("live.rollScrollHint")}</p>}
           <div className="flex gap-2">
             <YardTape track={track} frame={frame} defects={overlay} />
             <div className="min-w-0 flex-1">
@@ -763,10 +777,12 @@ export default function LiveInspectionPage() {
                   selectedId={selected?.id ?? null}
                   onFrame={onFrame}
                   onEnded={() => void onEnded()}
+                  reviewScrollLabel={scrollReview ? t("live.rollScrollLabel") : undefined}
+                  onReviewScroll={() => setDraft(null)}
                   drawing={addOpen}
                   draft={draft?.box ?? null}
                   draftFrame={draft?.frame ?? null}
-                  onDrawn={(box, frame) => setDraft({ frame, box })}
+                  onDrawn={(box, frame, lineScanViewFrame) => setDraft({ frame, box, lineScanViewFrame })}
                 />
               ) : (
                 <p className="rounded bg-slate-100 p-6 text-slate-600">{t("live.videoMissing", { id: track.dataset_id })}</p>
@@ -799,7 +815,7 @@ export default function LiveInspectionPage() {
                   ? t("live.starting")
                   : playing
                   ? `⏸ ${t("live.pause")}`
-                  : finished && (ended || frame >= track.frame_count - 1)
+                  : finished && frame >= track.frame_count - 1
                     ? `↻ ${t("live.playAgain")}`
                     : `▶ ${t("live.play")}`}
               </button>
@@ -863,7 +879,7 @@ export default function LiveInspectionPage() {
           <section className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-semibold">{t("live.queue", { n: real.length })}</h2>
-              {canDecide && track.video_url && (status === "running" || status === "paused" || status === "completed" || driving) && (
+              {canDecide && !insp.finalized_at && track.video_url && (status === "running" || status === "paused" || status === "completed" || driving) && (
                 <button
                   type="button"
                   onClick={() => (addOpen ? closeAddMissed() : openAddMissed())}
@@ -902,6 +918,31 @@ export default function LiveInspectionPage() {
             )}
             {addOpen && (
               <div className="space-y-2 rounded-lg border-2 border-amber-400 bg-amber-50 p-3" data-testid="add-missed-panel">
+                <form
+                  className="flex flex-wrap items-end gap-2"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    jumpToYard();
+                  }}
+                >
+                  <label className="min-w-0 flex-1 text-sm">
+                    {t("live.yardPosition")}
+                    <input
+                      type="number"
+                      className={inputClass}
+                      min={0}
+                      max={track.roll_length_yd}
+                      step="any"
+                      value={yardPosition}
+                      onChange={(event) => setYardPosition(event.target.value)}
+                      required
+                      data-testid="missed-yard-position"
+                    />
+                  </label>
+                  <Button type="submit" variant="secondary" disabled={busy || !yardPosition.trim()}>
+                    {t("live.jumpToYard")}
+                  </Button>
+                </form>
                 <p className="text-sm text-amber-950">
                   {draftInfo
                     ? t("live.drawnAt", { yd: draftInfo.yd.toFixed(2), len: draftInfo.len.toFixed(2) })
@@ -965,8 +1006,9 @@ export default function LiveInspectionPage() {
                     <span>
                       <span className="font-mono text-xs text-slate-500">{d.defect_no}</span>{" "}
                       {t(`cls.${d.nondefect_category ?? d.current_cls}`)} · {t("live.at", { yd: d.center_yd.toFixed(2) })}
+                      {d.origin === "review" && <span className="block text-xs text-slate-500">{t("live.priorReview")}</span>}
                     </span>
-                    {canDecide && (
+                    {canDecide && !insp.finalized_at && (
                       <button
                         type="button"
                         onClick={() => void decide(d, "promote")}

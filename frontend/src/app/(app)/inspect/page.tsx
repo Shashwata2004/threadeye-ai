@@ -6,8 +6,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 import { Button, Field, inputClass } from "@/components/form";
-import { api, hasPerm, idempotencyKey, type InspectionListItem } from "@/lib/api/client";
-import { errorDetail, useDatasets, useInspections, useMachines, useMe } from "@/lib/api/hooks";
+import { ApiError, api, hasPerm, idempotencyKey, type InspectionListItem } from "@/lib/api/client";
+import { errorDetail, useInspections, useLotRolls, useLots, useMachines, useMe } from "@/lib/api/hooks";
 import { useBi } from "@/components/screenKit";
 
 function InspectionList({ items, title, canRun, abortingId, disabled, onAbort }: {
@@ -82,15 +82,15 @@ export default function InspectPage() {
   const rollCodeInput = useRef<HTMLInputElement>(null);
   const { data: me } = useMe();
   const canRun = hasPerm(me, "inspections.run");
-  const { data: datasets } = useDatasets();
   const { data: machines } = useMachines();
   const { data: open } = useInspections({ open_only: true });
   const { data: recent } = useInspections({ limit: 10 });
 
   const [rollCode, setRollCode] = useState("");
+  const [lotId, setLotId] = useState("");
+  const { data: lots, error: lotsError } = useLots(canRun);
+  const { data: lotRolls, error: rollsError } = useLotRolls(lotId);
   const [machineChoice, setMachineId] = useState("");
-  const [datasetChoice, setDatasetId] = useState("");
-  const [preset, setPreset] = useState<"realistic" | "perfect">("realistic");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [abortingId, setAbortingId] = useState<string | null>(null);
@@ -111,6 +111,7 @@ export default function InspectPage() {
         return;
       }
       setError(null);
+      setLotId("");
       setRollCode(item.roll_code);
       setNotice(t("inspect.abortedNotice", {roll: item.roll_code}));
       await Promise.all([
@@ -128,21 +129,20 @@ export default function InspectPage() {
     }
   }
 
-  // Defaults: the first machine, and the first roll that has a video.
   const machineId = machineChoice || machines?.[0]?.id || "";
-  const datasetId = datasetChoice || (datasets?.find((d) => d.has_video) ?? datasets?.[0])?.id || "";
+  const chosenRollCode = lotId ? lotRolls?.find((roll) => roll.roll_code === rollCode)?.roll_code : rollCode.trim();
+  const selectionError = lotsError ?? rollsError;
 
   async function load(e: FormEvent) {
     e.preventDefault();
-    if (busy || abortingId) return;
+    if (!canRun || busy || abortingId || !chosenRollCode || !machineId) return;
     setBusy(true);
     setError(null);
     const { data, error: err, response } = await api.POST("/api/v1/inspections", {
       body: {
-        roll_code: rollCode.trim().toUpperCase(),
+        roll_code: chosenRollCode.toUpperCase(),
         machine_id: machineId,
-        source: { kind: "video_file", dataset_id: datasetId },
-        preset,
+        require_trained_detector: true,
       },
     });
     setBusy(false);
@@ -150,12 +150,22 @@ export default function InspectPage() {
       router.push(`/inspect/${data.id}`);
       return;
     }
-    const detail = (err as { detail?: { inspection_id?: string } } | undefined)?.detail;
+    const detail = (err as { detail?: { inspection_id?: string; code?: string } } | undefined)?.detail;
     if (response.status === 409 && detail && typeof detail === "object" && detail.inspection_id) {
       router.push(`/inspect/${detail.inspection_id}`);
       return;
     }
-    setError(t("inspect.error", { detail: errorDetail(err, response.status) }));
+    if (detail?.code === "roll_video_unassigned") {
+      setError(t("inspect.videoUnassigned"));
+    } else if (detail?.code === "trained_detector_required") {
+      setError(t("inspect.trainedDetectorRequired"));
+    } else if (detail?.code === "simulated_inspection_open") {
+      setError(t("inspect.simulatedInspectionOpen"));
+    } else if (detail?.code === "roll_video_unavailable") {
+      setError(t("inspect.videoUnavailable"));
+    } else {
+      setError(t("inspect.error", { detail: errorDetail(err, response.status) }));
+    }
   }
 
   return (
@@ -167,13 +177,58 @@ export default function InspectPage() {
 
       {canRun ? (
         <form onSubmit={load} className="grid max-w-3xl gap-4 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-2">
-          <Field label={t("inspect.rollCode")} wide>
+          <Field label={t("inspect.challan")}>
+            <select
+              value={lotId}
+              disabled={busy || !!abortingId || !lots?.length}
+              onChange={(e) => {
+                setLotId(e.target.value);
+                setRollCode("");
+                setError(null);
+              }}
+              className={inputClass}
+              data-testid="inspection-challan"
+            >
+              <option value="">{t(lotsError ? "inspect.challansUnavailable" : !lots ? "inspect.loadingRoll" :
+                lots.length ? "inspect.chooseChallan" : "inspect.noChallans")}</option>
+              {lots?.map((lot) => (
+                <option key={lot.id} value={lot.id}>{lot.challan_no} · {lot.supplier.name}</option>
+              ))}
+            </select>
+          </Field>
+          {lotId && (
+            <Field label={t("inspect.rollCode")}>
+              <select
+                value={rollCode}
+                disabled={busy || !!abortingId || !lotRolls?.length}
+                onChange={(e) => {
+                  setRollCode(e.target.value);
+                  setError(null);
+                }}
+                className={inputClass}
+                data-testid="inspection-roll"
+              >
+                <option value="">{t(rollsError ? "inspect.rollsUnavailable" : !lotRolls ? "inspect.loadingRoll" :
+                  lotRolls.length ? "inspect.chooseRoll" : "inspect.noChallanRolls")}</option>
+                {lotRolls?.map((roll) => (
+                  <option key={roll.id} value={roll.roll_code}>{roll.roll_code}</option>
+                ))}
+              </select>
+            </Field>
+          )}
+          {selectionError instanceof ApiError && [401, 403].includes(selectionError.status) && (
+            <p role="alert" className="text-sm text-red-700 sm:col-span-2">{t("inspect.selectionDenied")}</p>
+          )}
+          <Field label={t("inspect.manualRollCode")} wide>
             <input
               ref={rollCodeInput}
-              autoFocus
-              required
-              value={rollCode}
-              onChange={(e) => setRollCode(e.target.value)}
+              readOnly={busy || !!abortingId}
+              value={lotId ? "" : rollCode}
+              onChange={(e) => {
+                setLotId("");
+                setRollCode(e.target.value);
+                setError(null);
+              }}
               placeholder="TE-000001"
               className={`${inputClass} font-mono text-lg uppercase`}
               data-testid="roll-code"
@@ -188,42 +243,13 @@ export default function InspectPage() {
               ))}
             </select>
           </Field>
-          <Field label={t("inspect.source")}>
-            <select
-              required
-              value={datasetId}
-              onChange={(e) => setDatasetId(e.target.value)}
-              className={inputClass}
-              data-testid="dataset"
-            >
-              {datasets?.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {t("inspect.sourceOption", { id: d.id, yd: d.roll_length_yd })}
-                  {!d.has_video && ` ${t("inspect.noVideoTag")}`}
-                </option>
-              ))}
-            </select>
-            <span className="mt-1 block text-xs font-semibold text-amber-800">{t("inspect.sourceHint")}</span>
-          </Field>
-          <Field label={t("inspect.preset")} wide>
-            <select
-              value={preset}
-              onChange={(e) => setPreset(e.target.value as "realistic" | "perfect")}
-              className={inputClass}
-              data-testid="preset"
-            >
-              <option value="realistic">{t("inspect.presetRealistic")}</option>
-              <option value="perfect">{t("inspect.presetPerfect")}</option>
-            </select>
-          </Field>
-          {datasets && !datasets.length && <p className="text-sm text-red-700 sm:col-span-2">{t("inspect.noDatasets")}</p>}
           {error && (
             <p role="alert" className="text-sm text-red-700 sm:col-span-2">
               {error}
             </p>
           )}
           <div className="sm:col-span-2">
-            <Button type="submit" disabled={busy || !!abortingId || !datasetId || !machineId} data-testid="load-roll">
+            <Button type="submit" disabled={busy || !!abortingId || !chosenRollCode || !machineId} data-testid="load-roll">
               {busy ? t("inspect.loadingRoll") : t("inspect.load")}
             </Button>
           </div>

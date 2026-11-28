@@ -988,7 +988,7 @@ export interface paths {
         put?: never;
         /**
          * Create Inspection
-         * @description Load a roll on a machine. 409 (with `inspection_id`) if the roll already has an open inspection.
+         * @description Load a roll on a machine. With no source, use the roll's registered demo video.
          */
         post: operations["create_inspection_api_v1_inspections_post"];
         delete?: never;
@@ -1786,7 +1786,7 @@ export interface components {
              * Origin
              * @enum {string}
              */
-            origin: "detector" | "manual";
+            origin: "detector" | "manual" | "review";
             /** Predicted Cls */
             predicted_cls: string;
             /** Current Cls */
@@ -2135,9 +2135,11 @@ export interface components {
              * Format: uuid
              */
             machine_id: string;
-            source: components["schemas"]["SourceSpec"];
+            source?: components["schemas"]["SourceSpec"] | null;
             /** Provider Config Id */
             provider_config_id?: string | null;
+            /** Require Trained Detector */
+            require_trained_detector?: boolean | null;
             /** Preset */
             preset?: ("perfect" | "realistic") | null;
         };
@@ -2583,6 +2585,11 @@ export interface components {
                 number,
                 number
             ] | null;
+            /**
+             * Line Scan View Frame
+             * @description Newest visible strip when drawing on the assembled line-scan view.
+             */
+            line_scan_view_frame?: number | null;
             capture?: components["schemas"]["Capture"] | null;
             /** Center Yd */
             center_yd?: number | null;

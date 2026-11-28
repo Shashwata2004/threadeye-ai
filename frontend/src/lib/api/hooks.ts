@@ -73,8 +73,8 @@ async function must<T>(p: Promise<{ data?: T; response: Response }>, what: strin
   return data;
 }
 
-export function useLots() {
-  return useQuery({ queryKey: ["lots"], queryFn: () => must(api.GET("/api/v1/lots"), "lots") });
+export function useLots(enabled = true) {
+  return useQuery({ queryKey: ["lots"], enabled, queryFn: () => must(api.GET("/api/v1/lots"), "lots") });
 }
 
 export function useLot(id: string) {
@@ -87,6 +87,7 @@ export function useLot(id: string) {
 export function useLotRolls(id: string) {
   return useQuery({
     queryKey: ["lot-rolls", id],
+    enabled: !!id,
     queryFn: () => must(api.GET("/api/v1/rolls", { params: { query: { lot_id: id } } }), "rolls"),
   });
 }

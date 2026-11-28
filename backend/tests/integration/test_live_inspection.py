@@ -22,7 +22,7 @@ from sqlalchemy import func, select
 
 from tests.conftest import MICRO_ROLL, SAMPLE_ROLL, TEST_PASSWORD, login
 from threadeye.api.app import create_app
-from threadeye.db.models import AuditLog, InspectionEvent
+from threadeye.db.models import AuditLog, Inspection, InspectionEvent, Roll
 from threadeye.db.session import get_sessionmaker
 from threadeye.services import datasets, live
 
@@ -31,7 +31,9 @@ pytestmark = pytest.mark.integration
 META = json.loads((MICRO_ROLL / "roll_meta.json").read_text())
 
 
-def _lot_with_roll(client: TestClient, *, profile: str = "Simulator parity", width_in: float | None = None) -> str:
+def _lot_with_roll(
+    client: TestClient, *, profile: str = "Simulator parity", width_in: float | None = None, mill_roll_no: str = "R01"
+) -> str:
     login(client, "store")
     supplier = client.get("/api/v1/suppliers").json()[0]["id"]
     buyer = client.get("/api/v1/buyers").json()[0]["id"]
@@ -53,7 +55,7 @@ def _lot_with_roll(client: TestClient, *, profile: str = "Simulator parity", wid
         json={
             "rolls": [
                 {
-                    "mill_roll_no": "R01",
+                    "mill_roll_no": mill_roll_no,
                     "declared_length_yd": 100,
                     "declared_width_in": width_in or META["fabric_width_in"],
                 }
@@ -61,6 +63,95 @@ def _lot_with_roll(client: TestClient, *, profile: str = "Simulator parity", wid
         },
     ).json()
     return str(rolls[0]["roll_code"])
+
+
+def test_loading_a_demo_roll_uses_its_video(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(datasets, "root", lambda: SAMPLE_ROLL.parent)
+    roll_code = _lot_with_roll(client, mill_roll_no="sample_roll")
+    login(client, "inspector")
+    machine = client.get("/api/v1/machines").json()[0]["id"]
+    body = {"roll_code": roll_code, "machine_id": machine}
+    wrong = client.post("/api/v1/inspections", json={**body, "source": {"dataset_id": "linescan_roll"}})
+    assert wrong.status_code == 422
+    assert wrong.json()["detail"] == "the selected video does not belong to this roll"
+    trained_only = client.post("/api/v1/inspections", json={**body, "require_trained_detector": True})
+    assert trained_only.status_code == 409
+    assert trained_only.json()["detail"]["code"] == "trained_detector_required"
+    loaded = client.post("/api/v1/inspections", json=body)
+    assert loaded.status_code == 201, loaded.text
+    assert loaded.json()["dataset_id"] == "sample_roll"
+
+
+def test_loading_an_unassigned_roll_without_a_source_fails(client: TestClient) -> None:
+    roll_code = _lot_with_roll(client)
+    login(client, "inspector")
+    machine = client.get("/api/v1/machines").json()[0]["id"]
+    loaded = client.post("/api/v1/inspections", json={"roll_code": roll_code, "machine_id": machine})
+    assert loaded.status_code == 422
+    assert loaded.json()["detail"]["code"] == "roll_video_unassigned"
+
+
+def test_drawn_line_scan_box_keeps_its_full_position_across_strips(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(datasets, "root", lambda: SAMPLE_ROLL.parent)
+    roll_code = _lot_with_roll(client, mill_roll_no="demo_mixed_roll")
+    login(client, "inspector")
+    machine = client.get("/api/v1/machines").json()[0]["id"]
+    loaded = client.post("/api/v1/inspections", json={"roll_code": roll_code, "machine_id": machine})
+    assert loaded.status_code == 201, loaded.text
+    inspection_id = loaded.json()["id"]
+    track = client.get(f"/api/v1/inspections/{inspection_id}/track").json()
+    frame, view_frame = 123, 138
+    x0, y0, x1, y1 = 3120.25, -20.5, 3150.75, 267.25
+    body = {
+        "cls": "crease_mark",
+        "frame": frame,
+        "line_scan_view_frame": view_frame,
+        "bbox_px": [x0, y0, x1, y1],
+    }
+    saved = client.post(f"/api/v1/inspections/{inspection_id}/defects", json=body)
+    assert saved.status_code == 201, saved.text
+    defect = saved.json()
+    ppc = track["px_per_cm"]
+    assert defect["across_start_cm"] * ppc + track["fabric_x0_px"][frame] == pytest.approx(x0)
+    assert defect["across_end_cm"] * ppc + track["fabric_x0_px"][frame] == pytest.approx(x1)
+    assert defect["start_yd"] * 91.44 * ppc - track["roll_y_top_px"][frame] == pytest.approx(y0)
+    assert defect["end_yd"] * 91.44 * ppc - track["roll_y_top_px"][frame] == pytest.approx(y1)
+    assert defect["length_in"] == pytest.approx((y1 - y0) / ppc / 2.54, abs=0.001)
+
+    invalid = client.post(
+        f"/api/v1/inspections/{inspection_id}/defects",
+        json={**body, "bbox_px": [x0, -5000, x1, 5250]},
+    )
+    assert invalid.status_code == 409
+
+
+def test_prior_reviews_require_a_human_decision_and_identical_media(client: TestClient) -> None:
+    code = _lot_with_roll(client)
+    inspection_id = _start(client, code)["id"]
+    _run_to_end(client, inspection_id)
+    items = [d for d in client.get(f"/api/v1/inspections/{inspection_id}/defects").json() if d["kind"] == "defect"]
+    assert len(items) == 3
+    assert client.post(f"/api/v1/defects/{items[0]['id']}/confirm", json={}).status_code == 200
+    assert client.post(f"/api/v1/defects/{items[1]['id']}/reject", json={"reason_category": "other"}).status_code == 200
+
+    with get_sessionmaker()() as db:
+        inspection = db.get(Inspection, inspection_id)
+        assert inspection is not None
+        roll = db.get(Roll, inspection.roll_id)
+        assert roll is not None
+        descriptor = {**inspection.source_descriptor, "video_sha256": "fixture-video-hash"}
+        inspection.source_descriptor = descriptor
+        assert live._prior_video_reviews(db, roll, "micro_roll", descriptor) == []
+        # Mark this test fixture as a trained detector run for the provenance lookup.
+        inspection.provider_snapshot = {**inspection.provider_snapshot, "provider_id": "local_model"}
+        prior = live._prior_video_reviews(db, roll, "micro_roll", descriptor)
+        assert {r["defect_id"]: r["status"] for r in prior} == {
+            items[0]["id"]: "confirmed",
+            items[1]["id"]: "rejected",
+        }
+        assert live._prior_video_reviews(db, roll, "micro_roll", {**descriptor, "video_sha256": "changed"}) == []
 
 
 def _start(client: TestClient, roll_code: str, preset: str = "perfect") -> dict[str, Any]:

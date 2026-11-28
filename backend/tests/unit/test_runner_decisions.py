@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from tests.unit.test_runner_and_eval import make_runner
+from threadeye.core.geometry import YARD_CM
 from threadeye.core.runner import DecisionError, Runner, RunnerEvent
 from threadeye.providers.simulated import REALISTIC
 
@@ -51,6 +52,48 @@ def test_decisions_change_status_class_length_and_score() -> None:
     added = r.decide(None, {"action": "manual", "cls": "knot", "center_yd": 1.2, "length_in": 0.5}, key("g"))
     manual = next(e.payload["defect"] for e in added if e.payload.get("decision"))
     assert manual["defect_no"] == "M-01" and manual["origin"] == "manual" and manual["points"] == 1
+
+
+def test_prior_reviews_carry_both_outcomes_and_restore_without_duplicate_alerts() -> None:
+    baseline = make_runner()
+    baseline.run_to_end()
+    reviews = []
+    for cls, status in (("hole", "rejected"), ("stain", "confirmed")):
+        v = baseline.views()[by_cls(baseline, cls)]
+        reviews.append(
+            {
+                "box": [v["start_yd"] * YARD_CM, v["end_yd"] * YARD_CM, v["across_start_cm"], v["across_end_cm"]],
+                "cls": cls,
+                "status": status,
+                "length_in": v["length_in"],
+                "frame": v["best_frame"],
+            }
+        )
+
+    runner = make_runner()
+    runner.load_prior_reviews(reviews)
+    assert not runner.views()
+    events = runner.run_to_end()
+    views = runner.views()
+    assert views["R-01"]["kind"] == "nondefect" and views["R-01"]["points"] is None
+    assert views["R-02"]["status"] == "confirmed" and views["R-02"]["origin"] == "review"
+    assert not [v for v in views.values() if v["origin"] == "detector" and v["current_cls"] in {"hole", "stain"}]
+    assert any(
+        d.get("suppressed_by_review") == "R-01"
+        for event in events
+        if event.type == "detection.batch"
+        for d in event.payload["detections"]
+    )
+    events += runner.decide("R-01", {"action": "promote"}, key("restore-hole"))
+    assert runner.views()["R-01"]["kind"] == "defect" and runner.views()["R-01"]["current_cls"] == "hole"
+    events += runner.decide("R-02", {"action": "reject"}, key("reject-stain"))
+    assert runner.views()["R-02"]["kind"] == "nondefect"
+
+    rebuilt = make_runner()
+    rebuilt.load_prior_reviews(reviews)
+    rebuilt.restore(((e.type, e.payload) for e in events), runner.checkpoint)
+    assert rebuilt.views() == runner.views()
+    assert rebuilt.score_payload() == runner.score_payload()
 
 
 @pytest.mark.parametrize("config", [None, REALISTIC])

@@ -425,7 +425,7 @@ def list_inspections(
     "/inspections",
     response_model=InspectionSnapshot,
     status_code=status.HTTP_201_CREATED,
-    description="Load a roll on a machine. 409 (with `inspection_id`) if the roll already has an open inspection.",
+    description="Load a roll on a machine. With no source, use the roll's registered demo video.",
 )
 def create_inspection(
     body: InspectionCreate,
@@ -439,8 +439,9 @@ def create_inspection(
             db,
             roll_code=body.roll_code,
             machine_id=body.machine_id,
-            dataset_id=body.source.dataset_id,
+            dataset_id=body.source.dataset_id if body.source else None,
             preset=body.preset,
+            require_trained_detector=body.require_trained_detector is True,
             actor=actor,
             ip=client_ip(request),
         )

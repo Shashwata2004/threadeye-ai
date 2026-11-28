@@ -25,12 +25,11 @@ test("real model: live inspection, human corrections and final report", async ({
     const lot = await (await page.request.post("/api/v1/lots", {data: {challan_no: `E2E-REAL-${Date.now()}`,
       supplier_id: suppliers[0].id, buyer_id: buyers[0].id, fabric_type: "Simulated line-scan source",
       received_at: "2026-11-03", declared_rolls: 1, rule_profile_id: profiles.find((p) => p.name === "Simulator parity")!.id}})).json();
-    const rolls = await (await page.request.post(`/api/v1/lots/${lot.id}/rolls`, {data: {rolls: [{mill_roll_no: "REAL-1",
+    const rolls = await (await page.request.post(`/api/v1/lots/${lot.id}/rolls`, {data: {rolls: [{mill_roll_no: "linescan_roll",
       declared_length_yd: 13.123, declared_width_in: meta.fabric_width_in}]}})).json();
     await login(page.request, "inspector");
     await page.goto("/inspect");
     await page.getByTestId("roll-code").fill(rolls[0].roll_code);
-    await page.getByTestId("dataset").selectOption("linescan_roll");
     await page.getByTestId("load-roll").click();
     await page.waitForURL(/\/inspect\/[0-9a-f-]{36}$/);
     const id = page.url().split("/").pop()!;

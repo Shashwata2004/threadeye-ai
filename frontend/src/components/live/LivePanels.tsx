@@ -167,6 +167,7 @@ export function DefectCard({
           </p>
         )}
         {d.origin === "manual" && <p className="text-xs text-teal-700">{t("live.manual")}</p>}
+        {d.origin === "review" && <p className="text-xs text-teal-700">{t("live.priorReview")}</p>}
         {d.uncertain === "hand_in_view" && <p className="text-xs font-semibold text-amber-700">{t("live.uncertainHand")}</p>}
         <p className="truncate text-[11px] text-slate-500" title={d.explanation ?? ""}>
           {d.explanation}

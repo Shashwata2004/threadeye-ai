@@ -21,6 +21,7 @@ import threading
 import uuid
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
@@ -32,8 +33,9 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from threadeye.core.frames import FrameImage
+from threadeye.core.geometry import YARD_CM, RollBox
 from threadeye.core.providers import ProviderContext, ProviderNotConfigured
-from threadeye.core.runner import DecisionError, RollSpec, Runner, RunnerEvent
+from threadeye.core.runner import DecisionError, RollSpec, Runner, RunnerEvent, same_review_location
 from threadeye.core.scoring.profile import RuleProfile
 from threadeye.db import audit
 from threadeye.db.models import (
@@ -155,6 +157,7 @@ def build_runner(db: Session, insp: Inspection) -> Runner:
         raise InspectionError(
             409, f"this inspection's detector is not available any more ({exc}); abort it and inspect the roll again"
         ) from exc
+    runner.load_prior_reviews(insp.source_descriptor.get("prior_reviews", []))
     if snap["info"].get("requires_image") and not get_settings().is_serverless:
         # The model works through the coming frames in the background, so a request waits on the database
         # only (PrefetchingDetector); the detections are the same.
@@ -306,15 +309,59 @@ def _audit(db: Session, action: str, insp: Inspection, actor: User, ip: str | No
 
 
 # ------------------------------------------------------------------------------------------ lifecycle
+def _prior_video_reviews(db: Session, roll: Roll, dataset_id: str, descriptor: dict[str, Any]) -> list[dict[str, Any]]:
+    """Use an explicit prior decision only on the same roll and byte-identical video geometry."""
+    hashes = ("video_sha256", "frames_csv_sha256", "roll_meta_sha256")
+    if not all(descriptor.get(key) for key in hashes):
+        return []
+    decisions = db.scalars(
+        select(DefectRow)
+        .join(Inspection, Inspection.id == DefectRow.inspection_id)
+        .where(
+            Inspection.roll_id == roll.id,
+            Inspection.dataset_id == dataset_id,
+            Inspection.provider_snapshot["provider_id"].astext == "local_model",
+            DefectRow.decided_at.is_not(None),
+            *(Inspection.source_descriptor[key].astext == descriptor[key] for key in hashes),
+        )
+        .order_by(DefectRow.decided_at.desc(), DefectRow.id.desc())
+    )
+    seen: list[RollBox] = []
+    reviews: list[dict[str, Any]] = []
+    for row in decisions:
+        box = RollBox(row.start_yd * YARD_CM, row.end_yd * YARD_CM, row.across_start_cm, row.across_end_cm)
+        if any(same_review_location(box, previous) for previous in seen):
+            continue
+        seen.append(box)
+        # A later reopen invalidates the older decision at this location.
+        if row.status not in {"confirmed", "rejected"}:
+            continue
+        reviews.append(
+            {
+                "box": [box.along_start_cm, box.along_end_cm, box.across_start_cm, box.across_end_cm],
+                "cls": row.current_cls,
+                "status": row.status,
+                "reason": row.reject_reason,
+                "length_in": row.length_in,
+                "frame": row.best_frame,
+                "inspection_id": str(row.inspection_id),
+                "defect_id": str(row.id),
+                "decided_by": str(row.decided_by),
+            }
+        )
+    return reviews
+
+
 def create(
     db: Session,
     *,
     roll_code: str,
     machine_id: uuid.UUID,
-    dataset_id: str,
+    dataset_id: str | None,
     preset: str | None,
     actor: User,
     ip: str | None = None,
+    require_trained_detector: bool = False,
 ) -> Inspection:
     roll = db.scalar(select(Roll).where(Roll.roll_code == roll_code.strip().upper()).with_for_update())
     if roll is None:
@@ -324,26 +371,47 @@ def create(
         raise InspectionError(404, "machine not found")
     if not machine.active:
         raise InspectionError(409, "machine is disabled")
-    try:
-        info = datasets.get_dataset(dataset_id)
-    except datasets.DatasetNotFound as exc:
-        raise InspectionError(422, f"no simulated roll called {dataset_id!r}") from exc
     open_insp = db.scalar(select(Inspection).where(Inspection.roll_id == roll.id, Inspection.status.in_(OPEN)))
     if open_insp is not None:
+        if require_trained_detector and open_insp.provider_snapshot.get("provider_id") != "local_model":
+            raise InspectionError(409, "this roll has an open simulated inspection", code="simulated_inspection_open")
         raise InspectionError(409, "this roll already has an open inspection", inspection_id=str(open_insp.id))
     lot = db.get(Lot, roll.lot_id)
     assert lot
     if lot.status == "archived":
         raise InspectionError(409, "this sample delivery is archived; register a new delivery")
+    assigned = None
+    if roll.is_sample_data:
+        # Demo registration uses the bundled dataset ID as the mill roll number.
+        with suppress(datasets.DatasetNotFound):
+            assigned = datasets.get_dataset(roll.mill_roll_no)
+    if assigned is not None and dataset_id not in (None, assigned.id):
+        raise InspectionError(422, "the selected video does not belong to this roll")
+    if assigned is None and dataset_id is None:
+        raise InspectionError(422, "no demo video is assigned to this roll", code="roll_video_unassigned")
+    if assigned is not None:
+        info = assigned
+        if not info.video_file and not storage.blob_size(db, storage.video_key(info.id)):
+            raise InspectionError(422, "the roll's demo video is unavailable", code="roll_video_unavailable")
+    else:
+        assert dataset_id is not None
+        try:
+            info = datasets.get_dataset(dataset_id)
+        except datasets.DatasetNotFound as exc:
+            raise InspectionError(422, f"no simulated roll called {dataset_id!r}") from exc
     snapshot = provider_snapshot(preset or get_settings().simulated_preset, db)
-    source = datasets.track_source(info).open()
+    if require_trained_detector and snapshot["provider_id"] != "local_model":
+        raise InspectionError(409, "the trained detector is not active", code="trained_detector_required")
+    descriptor = dict(datasets.track_source(info).open().descriptor)
+    if snapshot["provider_id"] == "local_model":
+        descriptor["prior_reviews"] = _prior_video_reviews(db, roll, info.id, descriptor)
     insp = Inspection(
         roll_id=roll.id,
         machine_id=machine_id,
         inspector_id=actor.id,
         rule_profile_id=lot.rule_profile_id,
         provider_snapshot=snapshot,
-        source_descriptor=dict(source.descriptor),
+        source_descriptor=descriptor,
         dataset_id=info.id,
         mode="demo",
         is_simulated=True,

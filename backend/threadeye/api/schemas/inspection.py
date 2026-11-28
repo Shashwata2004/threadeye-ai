@@ -27,8 +27,9 @@ class SourceSpec(ApiModel):
 class InspectionCreate(ApiModel):
     roll_code: str = Field(min_length=1, max_length=64)
     machine_id: uuid.UUID
-    source: SourceSpec
+    source: SourceSpec | None = None
     provider_config_id: uuid.UUID | None = None
+    require_trained_detector: bool | None = None
     preset: Preset | None = None
     """Simulated detector only: ``realistic`` (false alarms and misses) or ``perfect`` (answer key)."""
 
@@ -214,7 +215,7 @@ class DefectOut(ApiModel):
     id: uuid.UUID
     inspection_id: uuid.UUID
     defect_no: str
-    origin: Literal["detector", "manual"]
+    origin: Literal["detector", "manual", "review"]
     predicted_cls: str
     current_cls: str
     kind: Literal["defect", "nondefect"]
@@ -273,6 +274,9 @@ class ManualDefectIn(ApiModel):
     cls: str = Field(min_length=1, max_length=64)
     frame: int | None = Field(default=None, ge=0)
     bbox_px: tuple[float, float, float, float] | None = None
+    line_scan_view_frame: int | None = Field(
+        default=None, ge=0, description="Newest visible strip when drawing on the assembled line-scan view."
+    )
     capture: Capture | None = None
     center_yd: float | None = Field(default=None, ge=0)
     across_cm: float | None = Field(default=None, ge=0)
@@ -286,6 +290,8 @@ class ManualDefectIn(ApiModel):
                 raise ValueError("bbox_px needs the frame it was drawn on")
             if self.capture is not None and self.capture.frame != self.frame:
                 raise ValueError("the capture must be of the frame the box was drawn on")
+        elif self.line_scan_view_frame is not None:
+            raise ValueError("line_scan_view_frame needs a drawn box")
         elif self.center_yd is None or self.length_in is None:
             raise ValueError("give bbox_px + frame, or center_yd + length_in")
         return self

@@ -40,7 +40,7 @@ async function registerRoll(request: APIRequestContext): Promise<string> {
   ).json();
   const rolls = await (
     await request.post(`/api/v1/lots/${lot.id}/rolls`, {
-      data: { rolls: [{ mill_roll_no: "E2E-1", declared_length_yd: 100, declared_width_in: META.fabric_width_in }] },
+      data: { rolls: [{ mill_roll_no: DATASET, declared_length_yd: 100, declared_width_in: META.fabric_width_in }] },
     })
   ).json();
   await request.post("/api/v1/auth/logout");
@@ -70,14 +70,14 @@ for (const lang of ["bn", "en"] as const) test(`core flow (${lang}): live inspec
   await page.getByRole("button", { name: lang === "bn" ? "বাংলা" : "English" }).click();
   await expect(page.locator("html")).toHaveAttribute("lang", lang);
 
-  // Load the roll on the machine.
-  await page.goto("/inspect");
-  await page.getByTestId("roll-code").fill(rollCode);
-  await page.getByTestId("dataset").selectOption(DATASET);
-  await page.getByTestId("preset").selectOption("perfect");
-  await page.getByTestId("load-roll").click();
-  await page.waitForURL(/\/inspect\/[0-9a-f-]{36}$/);
-  const inspectionId = page.url().split("/").pop()!;
+  // Load the roll with the answer-key preset for the offline scoring check.
+  const machines = await (await page.request.get("/api/v1/machines")).json();
+  const loaded = await page.request.post("/api/v1/inspections", {data: {
+    roll_code: rollCode, machine_id: machines[0].id, preset: "perfect",
+  }});
+  expect(loaded.status()).toBe(201);
+  const inspectionId = (await loaded.json()).id as string;
+  await page.goto(`/inspect/${inspectionId}`);
 
   // Live run at 4× demo speed.
   await page.getByRole("combobox").filter({ hasText: "1×" }).selectOption("4");
@@ -88,6 +88,33 @@ for (const lang of ["bn", "en"] as const) test(`core flow (${lang}): live inspec
   expect(await page.getByTestId("roll-video").evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(1);
 
   await page.getByTestId("finish").click();
+  await expect(page.getByTestId("compute-verdict")).toBeVisible();
+
+  const rollReview = page.getByTestId("roll-review-scroll");
+  await expect(rollReview).toBeVisible();
+  await expect.poll(() => rollReview.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  await rollReview.evaluate(el => { el.scrollTop = (el.scrollHeight - el.clientHeight) / 2; });
+  await expect.poll(() => page.getByTestId("roll-video").evaluate((v: HTMLVideoElement) =>
+    v.paused && !v.seeking && Math.abs(v.currentTime / v.duration - 0.5) < 0.08,
+  )).toBe(true);
+  await expect(page.getByTestId("compute-verdict")).toBeVisible();
+
+  // Preview an earlier spot in yards without changing the completed inspection.
+  await page.getByTestId("add-missed").click();
+  await page.getByTestId("missed-yard-position").fill("1");
+  await page.getByTestId("missed-yard-position").press("Enter");
+  await expect.poll(() => page.getByTestId("roll-video").evaluate((v: HTMLVideoElement) => v.paused && !v.seeking && v.currentTime < v.duration / 2)).toBe(true);
+  const overlay = page.getByTestId("video-overlay");
+  await overlay.scrollIntoViewIfNeeded();
+  const box = (await overlay.boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 24, y + 12);
+  await page.mouse.up();
+  await expect(page.getByTestId("add-missed-save")).toBeEnabled();
+  await page.getByTestId("add-missed").click();
   await expect(page.getByTestId("compute-verdict")).toBeVisible();
 
   // The inspector confirms every defect (perfect preset: every one is real): one by one in Bangla,

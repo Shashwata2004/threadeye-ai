@@ -2664,7 +2664,7 @@
           "inspections"
         ],
         "summary": "Create Inspection",
-        "description": "Load a roll on a machine. 409 (with `inspection_id`) if the roll already has an open inspection.",
+        "description": "Load a roll on a machine. With no source, use the roll's registered demo video.",
         "operationId": "create_inspection_api_v1_inspections_post",
         "requestBody": {
           "required": true,
@@ -4850,7 +4850,8 @@
             "type": "string",
             "enum": [
               "detector",
-              "manual"
+              "manual",
+              "review"
             ],
             "title": "Origin"
           },
@@ -5793,7 +5794,14 @@
             "title": "Machine Id"
           },
           "source": {
-            "$ref": "#/components/schemas/SourceSpec"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "provider_config_id": {
             "anyOf": [
@@ -5806,6 +5814,17 @@
               }
             ],
             "title": "Provider Config Id"
+          },
+          "require_trained_detector": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Require Trained Detector"
           },
           "preset": {
             "anyOf": [
@@ -5826,8 +5845,7 @@
         "type": "object",
         "required": [
           "roll_code",
-          "machine_id",
-          "source"
+          "machine_id"
         ],
         "title": "InspectionCreate"
       },
@@ -7138,6 +7156,19 @@
               }
             ],
             "title": "Bbox Px"
+          },
+          "line_scan_view_frame": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line Scan View Frame",
+            "description": "Newest visible strip when drawing on the assembled line-scan view."
           },
           "capture": {
             "anyOf": [

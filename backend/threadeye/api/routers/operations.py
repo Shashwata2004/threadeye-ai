@@ -254,7 +254,7 @@ def dashboard(
     values = list(latest.values())
     ids = [row.id for row in values]
     defects = list(db.scalars(select(DefectRow).where(DefectRow.inspection_id.in_(ids)))) if ids else []
-    reviewed = [d for d in defects if d.origin != "manual" and d.status in {"confirmed", "rejected"}]
+    reviewed = [d for d in defects if d.origin == "detector" and d.status in {"confirmed", "rejected"}]
     points = [row.points_per_100 for row in values if row.points_per_100 is not None]
     coverage_latest = (
         select(
@@ -789,7 +789,9 @@ def labels(
     defects = list(
         db.scalars(
             select(DefectRow).where(
-                DefectRow.inspection_id == inspection_id, DefectRow.status.in_(["confirmed", "rejected"])
+                DefectRow.inspection_id == inspection_id,
+                DefectRow.status.in_(["confirmed", "rejected"]),
+                DefectRow.origin != "review",
             )
         )
     )
