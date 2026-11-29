@@ -75,7 +75,7 @@ class TrackFrameSource(FrameSource):
         m = self.parsed.meta
         return SourceInfo(
             kind="video_file",
-            is_simulated=True,
+            is_simulated=bool(getattr(m, "simulated", True)),
             fps=m.fps,
             frame_count=len(self._track),
             calibration=self.calibration,
@@ -85,7 +85,7 @@ class TrackFrameSource(FrameSource):
                 "mode": m.mode,
                 "frames_csv_sha256": _sha256(self.directory / FILES["frames"]),
                 "roll_meta_sha256": _sha256(self.directory / FILES["meta"]),
-                "video_sha256": _sha256(self.directory / FILES["video"]),
+                "video_sha256": getattr(m, "shared_video_sha256", None) or _sha256(self.directory / FILES["video"]),
             },
         )
 

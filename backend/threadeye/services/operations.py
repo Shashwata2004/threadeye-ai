@@ -76,6 +76,8 @@ def validate_inputs(inputs: dict[str, Any], *, benchmark_run: bool) -> None:
             raise ValueError("real-model evaluation runs on the edge laptop; cloud demo supports simulation")
         live._local_model_config()
     for dataset_id in inputs["dataset_ids"]:
+        if dataset_id.startswith("upload-"):
+            raise ValueError(f"{dataset_id}: uploaded rolls do not have verification labels")
         info = datasets.get_dataset(dataset_id)
         if benchmark_run:
             manifest_path = info.path / "evaluation_manifest.json"
@@ -221,7 +223,11 @@ def clip(run_id: uuid.UUID, inspection_id: uuid.UUID | None, inputs: dict[str, A
         if not inspection or not inspection.dataset_id or not defect or defect.inspection_id != inspection_id:
             raise ValueError("defect not in inspection")
         info = datasets.get_dataset(inspection.dataset_id)
-        if not info.video_path:
+        video_path = info.video_path
+        if video_path is None and info.shared_video_bytes:
+            datasets.cache_shared_video(info)
+            video_path = info.path / "roll_video.mp4"
+        if video_path is None:
             raise ValueError("local video required for MP4 export")
         start = max(0, (defect.first_frame or defect.best_frame) / info.fps - 1.5)
         end = min(info.frames / info.fps, (defect.last_frame or defect.best_frame) / info.fps + 1.5)
@@ -236,7 +242,7 @@ def clip(run_id: uuid.UUID, inspection_id: uuid.UUID | None, inputs: dict[str, A
                     "-ss",
                     str(start),
                     "-i",
-                    str(info.video_path),
+                    str(video_path),
                     "-t",
                     str(max(end - start, 0.2)),
                     "-an",

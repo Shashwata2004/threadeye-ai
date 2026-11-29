@@ -114,6 +114,49 @@ def test_receiving_rejects_duplicates_and_bad_references(client: TestClient) -> 
     assert client.get(f"/api/v1/lots/{lot['id']}/labels.pdf").status_code == 200
 
 
+def test_lot_can_register_a_new_mill_from_typed_name(client: TestClient) -> None:
+    login(client, "store")
+    _, buyer = refs(client)
+    body = {
+        "challan_no": "CH-TYPED-MILL-1",
+        "supplier_name": "  New Fabric Mill Ltd  ",
+        "buyer_id": buyer,
+        "fabric_type": "Cotton twill",
+        "received_at": "2026-10-04",
+        "declared_rolls": 2,
+    }
+
+    created = client.post("/api/v1/lots", json=body)
+    assert created.status_code == 201, created.text
+    lot = created.json()
+    assert lot["supplier"]["name"] == "New Fabric Mill Ltd"
+    assert lot["supplier"]["is_sample_data"] is False
+
+    body["challan_no"] = "CH-TYPED-MILL-2"
+    body["supplier_name"] = "new fabric mill ltd"
+    reused = client.post("/api/v1/lots", json=body)
+    assert reused.status_code == 201, reused.text
+    assert reused.json()["supplier"]["id"] == lot["supplier"]["id"]
+    assert sum(s["name"].lower() == "new fabric mill ltd" for s in client.get("/api/v1/suppliers").json()) == 1
+
+
+def test_lot_requires_exactly_one_mill_selection_or_name(client: TestClient) -> None:
+    login(client, "store")
+    supplier, buyer = refs(client)
+    body = {
+        "challan_no": "CH-MILL-CHOICE",
+        "buyer_id": buyer,
+        "fabric_type": "Cotton twill",
+        "received_at": "2026-10-04",
+        "declared_rolls": 1,
+    }
+    assert client.post("/api/v1/lots", json=body).status_code == 422
+    assert (
+        client.post("/api/v1/lots", json={**body, "supplier_id": supplier, "supplier_name": "Another Mill"}).status_code
+        == 422
+    )
+
+
 def test_labels_need_rolls_and_permissions(client: TestClient) -> None:
     login(client, "store")
     lot = new_lot(client, "CH-EMPTY", rolls=3)
@@ -138,7 +181,12 @@ def test_labels_need_rolls_and_permissions(client: TestClient) -> None:
 
 def test_master_data_endpoints(client: TestClient) -> None:
     login(client, "merchandiser")
-    assert any("fictional" in s["name"] for s in client.get("/api/v1/suppliers").json())
+    suppliers = client.get("/api/v1/suppliers").json()
+    assert any("fictional" in s["name"] for s in suppliers)
+    common = {s["name"]: s for s in suppliers}
+    assert common["Envoy Textiles Limited"]["country"] == "Bangladesh"
+    assert common["Hengli Textile"]["country"] == "China"
+    assert common["Envoy Textiles Limited"]["is_sample_data"] is False
     r = client.post("/api/v1/suppliers", json={"name": "Real Mill Ltd", "country": "China"})
     assert r.status_code == 201 and r.json()["is_sample_data"] is False
     assert client.post("/api/v1/suppliers", json={"name": "real mill ltd"}).status_code == 409

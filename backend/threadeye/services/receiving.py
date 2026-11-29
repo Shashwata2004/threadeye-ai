@@ -5,6 +5,7 @@ Every mutation writes an audit row in the same transaction; the caller commits.
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -13,6 +14,7 @@ from datetime import UTC, date, datetime
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from threadeye.core.ids import uuid7
 from threadeye.core.scoring.lot import LotResult, lot_verdict, required_sample
 from threadeye.core.scoring.profile import LotRules, RuleProfile, default_profile, simulator_parity_profile
 from threadeye.db import audit
@@ -74,7 +76,8 @@ def resolve_profile(db: Session, buyer_id: uuid.UUID, profile_id: uuid.UUID | No
 @dataclass(frozen=True)
 class NewLot:
     challan_no: str
-    supplier_id: uuid.UUID
+    supplier_id: uuid.UUID | None
+    supplier_name: str | None
     buyer_id: uuid.UUID
     order_ref: str | None
     fabric_type: str
@@ -87,7 +90,29 @@ class NewLot:
 
 
 def create_lot(db: Session, new: NewLot, actor: User, *, ip: str | None = None) -> Lot:
-    supplier = db.get(Supplier, new.supplier_id)
+    if new.supplier_name is not None:
+        supplier_name = new.supplier_name.strip()
+        if not supplier_name:
+            raise ReceivingError(422, "mill name cannot be blank")
+        supplier = db.scalar(select(Supplier).where(func.lower(Supplier.name) == supplier_name.lower()))
+        if supplier is None:
+            supplier = Supplier(name=supplier_name)
+            db.add(supplier)
+            db.flush()
+            audit.record(
+                db,
+                action="supplier.create",
+                actor_user_id=actor.id,
+                actor_role=actor.role,
+                entity_type="supplier",
+                entity_id=str(supplier.id),
+                after={"name": supplier_name, "country": None},
+                ip=ip,
+            )
+    elif new.supplier_id is not None:
+        supplier = db.get(Supplier, new.supplier_id)
+    else:
+        raise ReceivingError(422, "select a mill or enter a new mill name")
     buyer = db.get(Buyer, new.buyer_id)
     if supplier is None:
         raise ReceivingError(422, "unknown supplier (mill)")
@@ -135,13 +160,23 @@ class NewRoll:
     declared_length_yd: float
     declared_width_in: float
     gsm: float | None
+    id: uuid.UUID | None = None
+    roll_code: str | None = None
 
 
-def next_roll_code(db: Session) -> str:
+def next_roll_code(db: Session, lot: Lot | None = None) -> str:
     n = db.scalar(select(ROLL_CODE_SEQ.next_value()))
     if n is None:
         raise RuntimeError("roll code sequence returned nothing")
-    return f"TE-{int(n):06d}"
+    serial = f"{int(n):06d}"
+    if lot is None:
+        return f"TE-{serial}"
+    supplier = db.get(Supplier, lot.supplier_id)
+    assert supplier is not None
+    mill = re.sub(r"[^A-Z0-9]", "", supplier.name.upper())[:8] or "MILL"
+    challan = re.sub(r"[^A-Z0-9]+", "-", lot.challan_no.upper()).strip("-") or "LOT"
+    challan = challan[: 32 - len(mill) - len(serial) - 2].rstrip("-")
+    return f"{mill}-{challan}-{serial}"
 
 
 def add_rolls(db: Session, lot: Lot, rolls: Sequence[NewRoll], actor: User, *, ip: str | None = None) -> list[Roll]:
@@ -154,8 +189,9 @@ def add_rolls(db: Session, lot: Lot, rolls: Sequence[NewRoll], actor: User, *, i
     created = []
     for r, number in zip(rolls, numbers, strict=True):
         roll = Roll(
+            id=r.id or uuid7(),
             lot_id=lot.id,
-            roll_code=next_roll_code(db),
+            roll_code=r.roll_code or next_roll_code(db),
             mill_roll_no=number,
             dye_lot=r.dye_lot,
             declared_length_yd=r.declared_length_yd,
@@ -333,11 +369,17 @@ SAMPLE_SUPPLIERS = (
     ("Sample Mill A, Shaoxing (fictional)", "China"),
     ("Sample Mill B, Narayanganj (fictional)", "Bangladesh"),
 )
+COMMON_SUPPLIERS = (
+    ("Envoy Textiles Limited", "Bangladesh"),
+    ("DBL Textiles Limited", "Bangladesh"),
+    ("Hengli Textile", "China"),
+    ("Weiqiao Textile Company Limited", "China"),
+)
 SAMPLE_BUYERS = ("Sample Buyer (fictional brand)",)
 
 
 def seed_sample_data(db: Session) -> list[str]:
-    """Rule profiles, one machine and clearly fictional mills/buyers. Safe to run again."""
+    """Seed rule profiles, sample records, and a small common-mill directory. Safe to run again."""
     created: list[str] = []
     for profile in (default_profile(), simulator_parity_profile()):
         if not db.scalar(select(RuleProfileRow.id).where(RuleProfileRow.name == profile.name)):
@@ -357,6 +399,10 @@ def seed_sample_data(db: Session) -> list[str]:
     for name, country in SAMPLE_SUPPLIERS:
         if not db.scalar(select(Supplier.id).where(Supplier.name == name)):
             db.add(Supplier(name=name, country=country, is_sample_data=True))
+            created.append(f"supplier:{name}")
+    for name, country in COMMON_SUPPLIERS:
+        if not db.scalar(select(Supplier.id).where(func.lower(Supplier.name) == name.lower())):
+            db.add(Supplier(name=name, country=country))
             created.append(f"supplier:{name}")
     for name in SAMPLE_BUYERS:
         if not db.scalar(select(Buyer.id).where(Buyer.name == name)):

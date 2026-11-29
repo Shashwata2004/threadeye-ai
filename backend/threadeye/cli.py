@@ -369,7 +369,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--sql", action="store_true", help="print the SQL instead of connecting")
     p.set_defaults(fn=_seed_demo_users)
 
-    p = sub.add_parser("seed-sample-data", help="rule profiles, a machine, fictional mills and a buyer (SAMPLE DATA)")
+    p = sub.add_parser(
+        "seed-sample-data",
+        help="rule profiles, a machine, sample records and common mill names",
+    )
     p.set_defaults(fn=_seed_sample_data)
 
     p = sub.add_parser("run-sample", help="run a simulated roll headless and score it (SIMULATED, not AI)")

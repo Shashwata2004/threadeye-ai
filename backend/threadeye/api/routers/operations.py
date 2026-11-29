@@ -637,7 +637,7 @@ def cutting_out(db: Session, inspection_id: uuid.UUID) -> dict[str, Any]:
             "length_yd": info.roll_length_yd,
             "width_cm": info.fabric_width_cm,
         }
-        if info and (info.path / "roll_video.mp4").is_file()
+        if info and (info.shared_video_bytes or (info.path / "roll_video.mp4").is_file())
         else None,
         "defects": [
             {
@@ -758,6 +758,7 @@ def cutting_fabric(
         raise HTTPException(404, "inspection not found")
     try:
         info = datasets.get_dataset(inspection.dataset_id or "")
+        datasets.cache_shared_video(info)
         data = roll_image.image_bytes(info.path)
     except (datasets.DatasetNotFound, OSError, ValueError, ImportError) as exc:
         raise HTTPException(404, "fabric image is unavailable on this server") from exc

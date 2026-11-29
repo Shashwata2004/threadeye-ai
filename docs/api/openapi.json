@@ -2337,6 +2337,123 @@
         }
       }
     },
+    "/api/v1/lots/{lot_id}/roll-video": {
+      "post": {
+        "tags": [
+          "receiving"
+        ],
+        "summary": "Upload Roll Video",
+        "operationId": "upload_roll_video_api_v1_lots__lot_id__roll_video_post",
+        "parameters": [
+          {
+            "name": "lot_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Lot Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RollVideoPreview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "video/mp4": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/lots/{lot_id}/roll-video/{upload_id}": {
+      "post": {
+        "tags": [
+          "receiving"
+        ],
+        "summary": "Register Roll Video",
+        "operationId": "register_roll_video_api_v1_lots__lot_id__roll_video__upload_id__post",
+        "parameters": [
+          {
+            "name": "lot_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Lot Id"
+            }
+          },
+          {
+            "name": "upload_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Upload Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RollVideoRegistration"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RollOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/lots/{lot_id}/sampling-suggestion": {
       "get": {
         "tags": [
@@ -6642,9 +6759,29 @@
             "title": "Challan No"
           },
           "supplier_id": {
-            "type": "string",
-            "format": "uuid",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Supplier Id"
+          },
+          "supplier_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Name"
           },
           "buyer_id": {
             "type": "string",
@@ -6733,7 +6870,6 @@
         "type": "object",
         "required": [
           "challan_no",
-          "supplier_id",
           "buyer_id",
           "fabric_type",
           "received_at",
@@ -8474,6 +8610,139 @@
           "is_sample_data"
         ],
         "title": "RollOut"
+      },
+      "RollVideoPreview": {
+        "properties": {
+          "upload_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Upload Id"
+          },
+          "seconds": {
+            "type": "number",
+            "title": "Seconds"
+          },
+          "width_px": {
+            "type": "integer",
+            "title": "Width Px"
+          },
+          "height_px": {
+            "type": "integer",
+            "title": "Height Px"
+          },
+          "mill_roll_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mill Roll No"
+          },
+          "declared_length_yd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Declared Length Yd"
+          },
+          "declared_width_in": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Declared Width In"
+          },
+          "dye_lot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dye Lot"
+          },
+          "simulated": {
+            "type": "boolean",
+            "title": "Simulated"
+          }
+        },
+        "type": "object",
+        "required": [
+          "upload_id",
+          "seconds",
+          "width_px",
+          "height_px",
+          "mill_roll_no",
+          "declared_length_yd",
+          "declared_width_in",
+          "dye_lot",
+          "simulated"
+        ],
+        "title": "RollVideoPreview"
+      },
+      "RollVideoRegistration": {
+        "properties": {
+          "mill_roll_no": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mill Roll No"
+          },
+          "declared_length_yd": {
+            "type": "number",
+            "maximum": 2000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Declared Length Yd"
+          },
+          "declared_width_in": {
+            "type": "number",
+            "maximum": 200.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Declared Width In"
+          },
+          "dye_lot": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dye Lot"
+          },
+          "simulated": {
+            "type": "boolean",
+            "title": "Simulated",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "declared_length_yd",
+          "declared_width_in"
+        ],
+        "title": "RollVideoRegistration"
       },
       "RollsBulkCreate": {
         "properties": {

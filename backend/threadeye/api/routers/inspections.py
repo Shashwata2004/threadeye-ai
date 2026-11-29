@@ -117,7 +117,7 @@ def _video(db: Session, info: datasets.DatasetInfo) -> tuple[str | None, str | N
     url = f"/api/v1/datasets/{info.id}/video"
     if info.video_file:
         return url, info.video_type
-    if storage.blob_size(db, storage.video_key(info.id)):
+    if info.shared_video_bytes or storage.blob_size(db, storage.video_key(info.id)):
         return url, "video/mp4"
     return None, None
 
@@ -338,7 +338,9 @@ def dataset_video(
     if local_video is not None and not get_settings().is_serverless:
         return FileResponse(local_video, media_type=info.video_type, headers=cache)
     key = storage.video_key(info.id)
-    total = local_video.stat().st_size if local_video is not None else storage.blob_size(db, key)
+    total = (
+        local_video.stat().st_size if local_video is not None else info.shared_video_bytes or storage.blob_size(db, key)
+    )
     if not total:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "this roll has no video")
     start, end = 0, total - 1
@@ -355,6 +357,8 @@ def dataset_video(
         with local_video.open("rb") as video:
             video.seek(start)
             data = video.read(end - start + 1)
+    elif info.shared_video_bytes:
+        data = storage.read_video_parts_range(db, info.id, start, end - start + 1)
     else:
         data = storage.read_range(db, key, start, end - start + 1)
     return Response(

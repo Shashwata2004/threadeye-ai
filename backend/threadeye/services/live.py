@@ -47,6 +47,7 @@ from threadeye.db.models import (
     Machine,
     Roll,
     RuleProfileRow,
+    Setting,
     User,
 )
 from threadeye.providers.prefetch import PrefetchingDetector
@@ -381,7 +382,17 @@ def create(
     if lot.status == "archived":
         raise InspectionError(409, "this sample delivery is archived; register a new delivery")
     assigned = None
-    if roll.is_sample_data:
+    is_upload = db.get(Setting, datasets.upload_registry_key(roll.id)) is not None
+    if is_upload:
+        try:
+            assigned = datasets.get_dataset(datasets.upload_dataset_id(roll.id))
+        except datasets.DatasetNotFound as exc:
+            raise InspectionError(
+                422,
+                "the uploaded recording is unavailable",
+                code="roll_video_unavailable",
+            ) from exc
+    elif roll.is_sample_data:
         # Demo registration uses the bundled dataset ID as the mill roll number.
         with suppress(datasets.DatasetNotFound):
             assigned = datasets.get_dataset(roll.mill_roll_no)
@@ -391,8 +402,8 @@ def create(
         raise InspectionError(422, "no demo video is assigned to this roll", code="roll_video_unassigned")
     if assigned is not None:
         info = assigned
-        if not info.video_file and not storage.blob_size(db, storage.video_key(info.id)):
-            raise InspectionError(422, "the roll's demo video is unavailable", code="roll_video_unavailable")
+        if not (info.video_file or info.shared_video_bytes or storage.blob_size(db, storage.video_key(info.id))):
+            raise InspectionError(422, "the roll video is unavailable", code="roll_video_unavailable")
     else:
         assert dataset_id is not None
         try:
@@ -400,7 +411,7 @@ def create(
         except datasets.DatasetNotFound as exc:
             raise InspectionError(422, f"no simulated roll called {dataset_id!r}") from exc
     snapshot = provider_snapshot(preset or get_settings().simulated_preset, db)
-    if require_trained_detector and snapshot["provider_id"] != "local_model":
+    if (require_trained_detector or is_upload) and snapshot["provider_id"] != "local_model":
         raise InspectionError(409, "the trained detector is not active", code="trained_detector_required")
     descriptor = dict(datasets.track_source(info).open().descriptor)
     if snapshot["provider_id"] == "local_model":
@@ -413,8 +424,8 @@ def create(
         provider_snapshot=snapshot,
         source_descriptor=descriptor,
         dataset_id=info.id,
-        mode="demo",
-        is_simulated=True,
+        mode="demo" if info.is_simulated else "production",
+        is_simulated=info.is_simulated,
         clock="browser",
         status="created",
     )

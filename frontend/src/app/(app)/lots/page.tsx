@@ -14,7 +14,7 @@ function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-function NewLotForm({ onDone }: { onDone: () => void }) {
+function NewLotForm({ onDone, canAddMill }: { onDone: () => void; canAddMill: boolean }) {
   const t = useTranslations("lots");
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -24,6 +24,7 @@ function NewLotForm({ onDone }: { onDone: () => void }) {
   const [form, setForm] = useState({
     challan_no: "",
     supplier_id: "",
+    supplier_name: "",
     buyer_id: "",
     order_ref: "",
     fabric_type: "",
@@ -43,7 +44,8 @@ function NewLotForm({ onDone }: { onDone: () => void }) {
     const { data, error: err } = await api.POST("/api/v1/lots", {
       body: {
         challan_no: form.challan_no,
-        supplier_id: form.supplier_id,
+        supplier_id: form.supplier_id === "__new__" ? null : form.supplier_id,
+        supplier_name: form.supplier_id === "__new__" ? form.supplier_name.trim() : null,
         buyer_id: form.buyer_id,
         order_ref: form.order_ref || null,
         fabric_type: form.fabric_type,
@@ -58,6 +60,9 @@ function NewLotForm({ onDone }: { onDone: () => void }) {
     if (!data) {
       setError(t("errorGeneric", { detail: errorDetail(err) }));
       return;
+    }
+    if (form.supplier_id === "__new__") {
+      await queryClient.invalidateQueries({ queryKey: ["suppliers"] });
     }
     await queryClient.invalidateQueries({ queryKey: ["lots"] });
     onDone();
@@ -77,11 +82,23 @@ function NewLotForm({ onDone }: { onDone: () => void }) {
           <option value="">{t("choose")}</option>
           {suppliers.data?.map((s) => (
             <option key={s.id} value={s.id}>
-              {s.name}
+              {s.country ? `${s.name} · ${s.country}` : s.name}
             </option>
           ))}
+          {canAddMill && <option value="__new__">{t("newMill")}</option>}
         </select>
       </Field>
+      {form.supplier_id === "__new__" && (
+        <Field label={t("millName")}>
+          <input
+            required
+            maxLength={128}
+            value={form.supplier_name}
+            onChange={set("supplier_name")}
+            className={inputClass}
+          />
+        </Field>
+      )}
       <Field label={t("buyer")}>
         <select required value={form.buyer_id} onChange={set("buyer_id")} className={inputClass}>
           <option value="">{t("choose")}</option>
@@ -156,6 +173,7 @@ export default function LotsPage() {
   const { data: lots, isLoading } = useLots();
   const [creating, setCreating] = useState(false);
   const canWrite = hasPerm(me, "lots.write");
+  const canAddMill = hasPerm(me, "master_data.write");
 
   return (
     <div className="space-y-5">
@@ -167,7 +185,7 @@ export default function LotsPage() {
         {canWrite && !creating && <Button onClick={() => setCreating(true)}>{t("lots.new")}</Button>}
       </div>
       {!canWrite && me && <p className="text-sm text-slate-500">{t("lots.readOnly")}</p>}
-      {creating && <NewLotForm onDone={() => setCreating(false)} />}
+      {creating && <NewLotForm canAddMill={canAddMill} onDone={() => setCreating(false)} />}
 
       {isLoading ? (
         <p className="text-slate-500">{t("common.loading")}</p>

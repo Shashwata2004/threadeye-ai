@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import tempfile
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -27,6 +30,8 @@ from threadeye.api.schemas.receiving import (
     NamedRef,
     RollOut,
     RollsBulkCreate,
+    RollVideoPreview,
+    RollVideoRegistration,
     RuleProfileSummary,
     SamplingSuggestionOut,
     ScorecardDelivery,
@@ -36,12 +41,14 @@ from threadeye.api.schemas.receiving import (
     SupplierOut,
 )
 from threadeye.db import audit
-from threadeye.db.models import Buyer, Lot, Machine, Roll, RuleProfileRow, Supplier, User
+from threadeye.db.models import Buyer, Lot, Machine, Roll, RuleProfileRow, Setting, Supplier, User
 from threadeye.db.session import get_db
 from threadeye.reports.labels import LabelData, build_labels_pdf
-from threadeye.security.rbac import Perm
+from threadeye.security.rbac import Perm, has_perm
+from threadeye.services import datasets, roll_uploads
 from threadeye.services import receiving as svc
 from threadeye.services import scorecard as sc
+from threadeye.settings import get_settings
 
 router = APIRouter(tags=["receiving"])
 PDF: dict[int | str, dict[str, Any]] = {200: {"content": {"application/pdf": {}}, "description": "PDF document"}}
@@ -196,6 +203,8 @@ def create_lot(
     actor: User = Depends(require(Perm.LOTS_WRITE)),
     db: Session = Depends(get_db),
 ) -> LotOut:
+    if body.supplier_name is not None and not has_perm(actor.role, Perm.MASTER_DATA_WRITE):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "adding a new mill requires master-data permission")
     try:
         lot = svc.create_lot(db, svc.NewLot(**body.model_dump()), actor, ip=client_ip(request))
     except svc.ReceivingError as exc:
@@ -350,6 +359,124 @@ def add_rolls(
         raise _fail(exc) from exc
     db.commit()
     return rolls
+
+
+def _video_stage(actor_id: uuid.UUID, lot_id: uuid.UUID) -> Path:
+    return datasets.upload_root() / ".staging" / actor_id.hex / lot_id.hex
+
+
+def _require_local_upload(lot: Lot) -> None:
+    if get_settings().is_serverless:
+        raise HTTPException(409, "Upload roll videos on the local ThreadEye app.")
+    if lot.status == "archived":
+        raise HTTPException(409, "This delivery is archived.")
+
+
+@router.post(
+    "/lots/{lot_id}/roll-video",
+    response_model=RollVideoPreview,
+    openapi_extra={
+        "requestBody": {"required": True, "content": {"video/mp4": {"schema": {"type": "string", "format": "binary"}}}}
+    },
+)
+async def upload_roll_video(
+    lot_id: uuid.UUID,
+    request: Request,
+    actor: User = Depends(require(Perm.ROLLS_WRITE)),
+    db: Session = Depends(get_db),
+) -> RollVideoPreview:
+    _require_local_upload(_get_lot(db, lot_id))
+    stage = _video_stage(actor.id, lot_id)
+    stage.mkdir(parents=True, exist_ok=True)
+    upload_id = uuid.uuid4()
+    with tempfile.TemporaryDirectory(dir=stage) as temporary:
+        folder = Path(temporary)
+        path = folder / "roll_video.mp4"
+        size = 0
+        with path.open("wb") as video:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > roll_uploads.MAX_UPLOAD_BYTES:
+                    raise HTTPException(413, "The MP4 must be 100 MB or smaller.")
+                video.write(chunk)
+        try:
+            info = await run_in_threadpool(roll_uploads.probe, path)
+        except roll_uploads.VideoUploadError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        target = stage / upload_id.hex
+        folder.rename(target)
+    return RollVideoPreview(
+        upload_id=upload_id,
+        seconds=info.seconds,
+        width_px=info.width_px,
+        height_px=info.height_px,
+        mill_roll_no=info.tags.get("mill_roll_no", "").strip()[:64] or None,
+        declared_length_yd=None,
+        declared_width_in=None,
+        dye_lot=info.tags.get("dye_lot", "").strip()[:64] or ("SIMULATED" if info.demo else None),
+        simulated=bool(info.demo) or info.tags.get("simulated", "").lower() in {"1", "true", "yes"},
+    )
+
+
+@router.post("/lots/{lot_id}/roll-video/{upload_id}", response_model=RollOut, status_code=201)
+def register_roll_video(
+    lot_id: uuid.UUID,
+    upload_id: uuid.UUID,
+    body: RollVideoRegistration,
+    request: Request,
+    actor: User = Depends(require(Perm.ROLLS_WRITE)),
+    db: Session = Depends(get_db),
+) -> Roll:
+    lot = _get_lot(db, lot_id, lock=True)
+    _require_local_upload(lot)
+    registry_key = datasets.upload_registry_key(upload_id)
+    registered = db.get(Setting, registry_key)
+    if registered is not None and registered.value.get("uploaded_by") == str(actor.id):
+        existing = db.get(Roll, upload_id)
+        if existing is not None and existing.lot_id == lot.id:
+            return existing
+    stage = _video_stage(actor.id, lot_id) / upload_id.hex
+    if not (stage / "roll_video.mp4").is_file():
+        raise HTTPException(404, "Upload the roll video again.")
+    code = svc.next_roll_code(db, lot)
+    number = (body.mill_roll_no or "").strip() or code
+    dataset_id = datasets.upload_dataset_id(upload_id)
+    target = datasets.upload_root() / dataset_id
+    try:
+        info = roll_uploads.probe(stage / "roll_video.mp4")
+        roll_uploads.write_track(stage, info, body.declared_length_yd, body.declared_width_in, body.simulated)
+        if get_settings().is_cloud:
+            datasets.save_shared_upload(db, dataset_id, stage)
+        roll = svc.add_rolls(
+            db,
+            lot,
+            [
+                svc.NewRoll(
+                    number,
+                    (body.dye_lot or "").strip() or None,
+                    body.declared_length_yd,
+                    body.declared_width_in,
+                    None,
+                    id=upload_id,
+                    roll_code=code,
+                )
+            ],
+            actor,
+            ip=client_ip(request),
+        )[0]
+        db.add(Setting(key=registry_key, value={"dataset": dataset_id, "uploaded_by": str(actor.id)}))
+        stage.rename(target)
+        try:
+            db.commit()
+        except Exception:
+            if not stage.exists():
+                target.rename(stage)
+            raise
+    except roll_uploads.VideoUploadError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except svc.ReceivingError as exc:
+        raise _fail(exc) from exc
+    return roll
 
 
 @router.get(

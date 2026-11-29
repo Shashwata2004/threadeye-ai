@@ -28,6 +28,11 @@ set -a
 . "$ENV_FILE"
 set +a
 
+# Desktop launchers can omit the user-local FFmpeg installation from PATH.
+if ! command -v ffprobe >/dev/null && [ -x "$HOME/.local/bin/ffprobe" ]; then
+  export PATH="$HOME/.local/bin:$PATH"
+fi
+
 # The trained detector instead of the simulated one (scripts/run_demo.sh sets this).
 if [ -n "${DEMO_MODEL_DIR:-}" ]; then
   export THREADEYE_DETECTOR_PROVIDER=local_model
@@ -41,6 +46,7 @@ export THREADEYE_ALLOWED_ORIGINS="http://localhost:${WEB_PORT}"
 # Simulated rolls (and the live screen's video) come from data/. Evidence photos are stored in the
 # Supabase database itself (table threadeye.blobs), like every other record.
 export THREADEYE_DATASETS_DIR="$PWD/data"
+export THREADEYE_STORAGE_DIR="${THREADEYE_STORAGE_DIR:-$PWD/data/generated/storage}"
 
 VENV_BIN="$PWD/backend/.venv/bin"
 [ -x "$VENV_BIN/uvicorn" ] || { echo "backend venv missing: run 'uv sync' in backend/" >&2; exit 1; }

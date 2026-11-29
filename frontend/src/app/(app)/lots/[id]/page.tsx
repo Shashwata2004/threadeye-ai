@@ -4,16 +4,133 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useState, type ClipboardEvent } from "react";
+import { useState, type ClipboardEvent, type FormEvent } from "react";
 import { SampleBadge } from "@/components/badges";
 import { Button, inputClass } from "@/components/form";
 import { ClaimPackButton } from "@/components/ClaimPackButton";
 import { useBi } from "@/components/screenKit";
 import { api, hasPerm } from "@/lib/api/client";
+import type { components } from "@/lib/api/schema";
 import { errorDetail, useInspections, useLot, useLotRolls, useLotVerdict, useMe, useSampling } from "@/lib/api/hooks";
 
 type Row = { mill_roll_no: string; declared_length_yd: string; declared_width_in: string; dye_lot: string };
 const blank = (): Row => ({ mill_roll_no: "", declared_length_yd: "", declared_width_in: "", dye_lot: "" });
+
+function AddRollVideo({lotId, onSaved}: {lotId: string; onSaved: () => void}) {
+  const bi = useBi();
+  const t = useTranslations("lots");
+  const [preview, setPreview] = useState<components["schemas"]["RollVideoPreview"] | null>(null);
+  const [details, setDetails] = useState(blank);
+  const [simulated, setSimulated] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [savedCode, setSavedCode] = useState("");
+  const [fileKey, setFileKey] = useState(0);
+
+  async function upload(file: File) {
+    setPreview(null);
+    setSavedCode("");
+    setError("");
+    if (file.size > 100 * 1024 * 1024) {
+      setError(bi("Choose an MP4 of 100 MB or less.", "১০০ এমবির মধ্যে একটি MP4 বাছুন।"));
+      return;
+    }
+    setBusy(true);
+    try {
+      const response = await fetch(`/api/v1/lots/${lotId}/roll-video`, {
+        method: "POST", headers: {"Content-Type": "video/mp4"}, body: file,
+      });
+      if (!response.ok) throw new Error(errorDetail(await response.json().catch(() => null), response.status));
+      const video: components["schemas"]["RollVideoPreview"] = await response.json();
+      setDetails({
+        mill_roll_no: video.mill_roll_no ?? "",
+        declared_length_yd: "",
+        declared_width_in: "",
+        dye_lot: video.dye_lot ?? "",
+      });
+      setSimulated(video.simulated);
+      setPreview(video);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!preview || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const {data, error: err, response} = await api.POST("/api/v1/lots/{lot_id}/roll-video/{upload_id}", {
+        params: {path: {lot_id: lotId, upload_id: preview.upload_id}},
+        body: {
+          mill_roll_no: details.mill_roll_no.trim() || null,
+          declared_length_yd: Number(details.declared_length_yd),
+          declared_width_in: Number(details.declared_width_in),
+          dye_lot: details.dye_lot.trim() || null,
+          simulated,
+        },
+      });
+      if (!data) throw new Error(errorDetail(err, response.status));
+      setSavedCode(data.roll_code);
+      setPreview(null);
+      setFileKey(value => value + 1);
+      onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="space-y-3 rounded-lg border border-slate-200 bg-white p-4">
+    <h2 className="font-semibold">{bi("Add a roll from video", "ভিডিও থেকে রোল যোগ করুন")}</h2>
+    <label className="block max-w-xl space-y-1 text-sm">
+      <span>{bi("Roll video (H.264 MP4, up to 100 MB)", "রোলের ভিডিও (H.264 MP4, সর্বোচ্চ ১০০ এমবি)")}</span>
+      <input key={fileKey} className={inputClass} type="file" accept="video/mp4,.mp4" disabled={busy}
+        onChange={event => {const file = event.target.files?.[0]; if (file) void upload(file);}}/>
+    </label>
+    <p className="text-xs text-slate-500">{bi("On the shared workspace, Save roll and video makes the recording available to your team.", "শেয়ার করা ওয়ার্কস্পেসে রোল ও ভিডিও সংরক্ষণ করলে টিমের অন্যরাও ভিডিওটি খুলতে পারবেন।")}</p>
+    {busy && <p role="status" className="text-sm">{bi("Processing…", "প্রক্রিয়া চলছে…")}</p>}
+    {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+    {savedCode && <p role="status" className="text-sm font-semibold">
+      {bi(`Roll saved: ${savedCode}`, `রোল সংরক্ষিত হয়েছে: ${savedCode}`)}
+    </p>}
+    {preview && <form className="space-y-3" onSubmit={save}>
+      <p className="text-sm">{preview.width_px} × {preview.height_px} px · {preview.seconds.toFixed(1)} {bi("seconds", "সেকেন্ড")}</p>
+      <p className="text-sm text-slate-500">{bi(
+        "Enter the roll's physical length and width manually. Defect positions assume the fabric fills the frame width and moves at a steady speed.",
+        "রোলের আসল দৈর্ঘ্য ও প্রস্থ হাতে লিখুন। ত্রুটির অবস্থান ধরার সময় কাপড় পুরো ফ্রেমের প্রস্থ জুড়ে সমান গতিতে চলছে বলে ধরে নেওয়া হয়।",
+      )}</p>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {([
+          ["mill_roll_no", t("millRollNo")],
+          ["declared_length_yd", t("lengthYd")],
+          ["declared_width_in", t("widthIn")],
+          ["dye_lot", t("dyeLot")],
+        ] as const).map(([field, label]) => {
+          const dimension = field === "declared_length_yd" || field === "declared_width_in";
+          return <label key={field} className="space-y-1 text-sm">
+            <span>{label}</span>
+            <input className={inputClass} value={details[field]} disabled={busy}
+              type={dimension ? "number" : "text"} required={dimension} step={dimension ? "any" : undefined}
+              min={dimension ? 0.0001 : undefined} max={field === "declared_length_yd" ? 2000 : dimension ? 200 : undefined}
+              maxLength={dimension ? undefined : 64}
+              placeholder={field === "mill_roll_no" ? bi("Generated on save", "সেভ করলে তৈরি হবে") : undefined}
+              onChange={event => setDetails({...details, [field]: event.target.value})}/>
+          </label>;
+        })}
+      </div>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={simulated} disabled={busy} onChange={event => setSimulated(event.target.checked)}/>
+        {bi("This is simulated footage", "এটি সিমুলেটেড ভিডিও")}
+      </label>
+      <Button type="submit" disabled={busy}>{bi("Save roll and video", "রোল ও ভিডিও সংরক্ষণ করুন")}</Button>
+    </form>}
+  </section>;
+}
 
 function AddRolls({ lotId, onSaved }: { lotId: string; onSaved: () => void }) {
   const t = useTranslations("lots");
@@ -195,12 +312,16 @@ function LotVerdictCard({ lotId, canDecide, canClaim }: { lotId: string; canDeci
   }
 
   const d = v.decision;
+  const displayedStatus = d
+    ? d.decision === "INSPECT_ALL" ? "HOLD_INSPECT_ALL" : d.decision
+    : v.status;
+  const displayedLabel = d ? t(`decisions.${d.decision}`) : t(`status.${v.status}`);
   return (
-    <section className={`te-lot-verdict space-y-4 rounded-lg border p-4 sm:p-5 ${VERDICT_STYLE[v.status] ?? ""}`} data-testid="lot-verdict">
+    <section className={`te-lot-verdict space-y-4 rounded-lg border p-4 sm:p-5 ${VERDICT_STYLE[displayedStatus] ?? ""}`} data-testid="lot-verdict">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="font-semibold">{t("title")}</h2>
         <span className="te-lot-verdict-status rounded-full px-3 py-1 text-sm font-semibold" data-testid="lot-verdict-status">
-          {t(`status.${v.status}`)}
+          {displayedLabel}
         </span>
       </div>
       <p className="text-sm">
@@ -408,7 +529,9 @@ export default function LotDetailPage() {
         )}
       </section>
 
-      {canWriteRolls && <AddRolls lotId={lot.id} onSaved={refresh} />}
+      {canWriteRolls && (process.env.NEXT_PUBLIC_ROLL_VIDEO_UPLOADS === "false"
+        ? <AddRolls lotId={lot.id} onSaved={refresh} />
+        : <AddRollVideo lotId={lot.id} onSaved={refresh} />)}
     </div>
   );
 }

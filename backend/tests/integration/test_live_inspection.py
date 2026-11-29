@@ -24,7 +24,8 @@ from tests.conftest import MICRO_ROLL, SAMPLE_ROLL, TEST_PASSWORD, login
 from threadeye.api.app import create_app
 from threadeye.db.models import AuditLog, Inspection, InspectionEvent, Roll
 from threadeye.db.session import get_sessionmaker
-from threadeye.services import datasets, live
+from threadeye.services import datasets, live, storage
+from threadeye.settings import get_settings
 
 pytestmark = pytest.mark.integration
 
@@ -35,7 +36,8 @@ def _lot_with_roll(
     client: TestClient, *, profile: str = "Simulator parity", width_in: float | None = None, mill_roll_no: str = "R01"
 ) -> str:
     login(client, "store")
-    supplier = client.get("/api/v1/suppliers").json()[0]["id"]
+    mills = client.get("/api/v1/suppliers").json()
+    supplier = next(mill["id"] for mill in mills if mill["name"] == "Sample Mill A, Shaoxing (fictional)")
     buyer = client.get("/api/v1/buyers").json()[0]["id"]
     profile_id = next(p["id"] for p in client.get("/api/v1/rule-profiles").json() if p["name"] == profile)
     lot = client.post(
@@ -80,6 +82,79 @@ def test_loading_a_demo_roll_uses_its_video(client: TestClient, monkeypatch: pyt
     loaded = client.post("/api/v1/inspections", json=body)
     assert loaded.status_code == 201, loaded.text
     assert loaded.json()["dataset_id"] == "sample_roll"
+
+
+@pytest.mark.skipif(shutil.which("ffprobe") is None, reason="ffprobe is needed for real video uploads")
+def test_uploaded_demo_requires_manual_dimensions_and_opens_from_its_registered_roll(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cloud = get_settings().model_copy(update={"deploy_profile": "cloud_demo"})
+    monkeypatch.setattr(storage, "get_settings", lambda: cloud)
+    monkeypatch.setattr(datasets, "get_settings", lambda: cloud)
+    monkeypatch.setattr("threadeye.api.routers.receiving.get_settings", lambda: cloud)
+    monkeypatch.setattr(datasets, "root", lambda: SAMPLE_ROLL.parent)
+    monkeypatch.setattr(datasets, "upload_root", lambda: tmp_path / "receiving-host")
+    _lot_with_roll(client)
+    lot = client.get("/api/v1/lots").json()[0]
+    url = f"/api/v1/lots/{lot['id']}/roll-video"
+    video = (SAMPLE_ROLL.parent / "demo_basic_roll" / "roll_video.mp4").read_bytes()
+    login(client, "inspector")
+    assert client.post(url, content=b"video", headers={"Content-Type": "video/mp4"}).status_code == 403
+    login(client, "store")
+    assert client.post(url, content=b"not an mp4", headers={"Content-Type": "video/mp4"}).status_code == 422
+    preview = client.post(url, content=video, headers={"Content-Type": "video/mp4"})
+    assert preview.status_code == 200, preview.text
+    metadata = preview.json()
+    assert metadata["declared_length_yd"] is None
+    assert metadata["declared_width_in"] is None
+    assert metadata["dye_lot"] == "SIMULATED"
+    assert metadata["simulated"] is True
+    dataset_id = f"upload-{metadata['upload_id'].replace('-', '')}"
+    with get_sessionmaker()() as db:
+        assert storage.blob_size(db, f"datasets/{dataset_id}/roll_meta.json") is None
+    body = {
+        "declared_length_yd": 13.123,
+        "declared_width_in": 59.06,
+        "dye_lot": metadata["dye_lot"],
+        "simulated": metadata["simulated"],
+    }
+    register_url = f"{url}/{metadata['upload_id']}"
+    saved = client.post(register_url, json=body)
+    assert saved.status_code == 201, saved.text
+    roll = saved.json()
+    assert roll["roll_code"].startswith("SAMPLEMI-CH-LIVE-SIM-")
+    assert roll["mill_roll_no"] == roll["roll_code"]
+    assert client.post(register_url, json=body).json()["id"] == roll["id"]
+
+    # The inspector's backend has an empty cache and uses only the shared DB.
+    monkeypatch.setattr(datasets, "upload_root", lambda: tmp_path / "inspector-host")
+    login(client, "inspector")
+    machine = client.get("/api/v1/machines").json()[0]["id"]
+    request = {"roll_code": roll["roll_code"], "machine_id": machine, "require_trained_detector": True}
+    assert client.post("/api/v1/inspections", json=request).status_code == 409
+    snapshot = live.provider_snapshot("perfect")
+    snapshot["provider_id"] = "local_model"
+    snapshot["info"].update({"provider_id": "local_model", "is_simulated": False, "requires_image": True})
+    monkeypatch.setattr(live, "provider_snapshot", lambda *_: snapshot)
+    loaded = client.post("/api/v1/inspections", json=request)
+    assert loaded.status_code == 201, loaded.text
+    inspection = loaded.json()
+    assert inspection["is_simulated"] is True
+    assert inspection["frame_count"] == 156
+    assert inspection["provider"]["is_simulated"] is False
+    assert inspection["dataset_id"] == dataset_id
+    served = client.get(f"/api/v1/datasets/{inspection['dataset_id']}/video", headers={"Range": "bytes=0-63"})
+    assert served.status_code == 206 and served.content == video[:64]
+    boundary = storage.VIDEO_PART_BYTES
+    served = client.get(
+        f"/api/v1/datasets/{dataset_id}/video",
+        headers={"Range": f"bytes={boundary - 20}-{boundary + 19}"},
+    )
+    assert served.status_code == 206 and served.content == video[boundary - 20 : boundary + 20]
+    info = datasets.get_dataset(dataset_id)
+    assert info.video_path is None and info.shared_video_bytes == len(video)
+    datasets.cache_shared_video(info)
+    assert (info.path / "roll_video.mp4").read_bytes() == video
 
 
 def test_loading_an_unassigned_roll_without_a_source_fails(client: TestClient) -> None:

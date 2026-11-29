@@ -871,6 +871,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lots/{lot_id}/roll-video": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload Roll Video */
+        post: operations["upload_roll_video_api_v1_lots__lot_id__roll_video_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lots/{lot_id}/roll-video/{upload_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Register Roll Video */
+        post: operations["register_roll_video_api_v1_lots__lot_id__roll_video__upload_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lots/{lot_id}/sampling-suggestion": {
         parameters: {
             query?: never;
@@ -2410,11 +2444,10 @@ export interface components {
         LotCreate: {
             /** Challan No */
             challan_no: string;
-            /**
-             * Supplier Id
-             * Format: uuid
-             */
-            supplier_id: string;
+            /** Supplier Id */
+            supplier_id?: string | null;
+            /** Supplier Name */
+            supplier_name?: string | null;
             /**
              * Buyer Id
              * Format: uuid
@@ -3042,6 +3075,46 @@ export interface components {
             label_printed_at: string | null;
             /** Is Sample Data */
             is_sample_data: boolean;
+        };
+        /** RollVideoPreview */
+        RollVideoPreview: {
+            /**
+             * Upload Id
+             * Format: uuid
+             */
+            upload_id: string;
+            /** Seconds */
+            seconds: number;
+            /** Width Px */
+            width_px: number;
+            /** Height Px */
+            height_px: number;
+            /** Mill Roll No */
+            mill_roll_no: string | null;
+            /** Declared Length Yd */
+            declared_length_yd: number | null;
+            /** Declared Width In */
+            declared_width_in: number | null;
+            /** Dye Lot */
+            dye_lot: string | null;
+            /** Simulated */
+            simulated: boolean;
+        };
+        /** RollVideoRegistration */
+        RollVideoRegistration: {
+            /** Mill Roll No */
+            mill_roll_no?: string | null;
+            /** Declared Length Yd */
+            declared_length_yd: number;
+            /** Declared Width In */
+            declared_width_in: number;
+            /** Dye Lot */
+            dye_lot?: string | null;
+            /**
+             * Simulated
+             * @default false
+             */
+            simulated: boolean;
         };
         /** RollsBulkCreate */
         RollsBulkCreate: {
@@ -5371,6 +5444,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RollOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_roll_video_api_v1_lots__lot_id__roll_video_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lot_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "video/mp4": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RollVideoPreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    register_roll_video_api_v1_lots__lot_id__roll_video__upload_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lot_id: string;
+                upload_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RollVideoRegistration"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RollOut"];
                 };
             };
             /** @description Validation Error */

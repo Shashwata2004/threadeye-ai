@@ -6,7 +6,7 @@ import uuid
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from threadeye.api.schemas.common import ApiModel
 
@@ -51,7 +51,8 @@ class RuleProfileSummary(ApiModel):
 
 class LotCreate(ApiModel):
     challan_no: str = Field(min_length=1, max_length=64)
-    supplier_id: uuid.UUID
+    supplier_id: uuid.UUID | None = None
+    supplier_name: str | None = Field(default=None, min_length=1, max_length=128)
     buyer_id: uuid.UUID
     order_ref: str | None = Field(default=None, max_length=64)
     fabric_type: str = Field(min_length=1, max_length=128)
@@ -61,6 +62,14 @@ class LotCreate(ApiModel):
     declared_total_yd: float | None = Field(default=None, gt=0)
     rule_profile_id: uuid.UUID | None = None
     sampling_pct: float | None = Field(default=None, gt=0, le=100)
+
+    @model_validator(mode="after")
+    def require_one_supplier(self) -> LotCreate:
+        if (self.supplier_id is None) == (self.supplier_name is None):
+            raise ValueError("provide either supplier_id or supplier_name")
+        if self.supplier_name is not None and not self.supplier_name.strip():
+            raise ValueError("supplier_name cannot be blank")
+        return self
 
 
 class LotOut(ApiModel):
@@ -93,6 +102,26 @@ class RollCreate(ApiModel):
 
 class RollsBulkCreate(ApiModel):
     rolls: list[RollCreate] = Field(min_length=1, max_length=1000)
+
+
+class RollVideoPreview(ApiModel):
+    upload_id: uuid.UUID
+    seconds: float
+    width_px: int
+    height_px: int
+    mill_roll_no: str | None
+    declared_length_yd: float | None
+    declared_width_in: float | None
+    dye_lot: str | None
+    simulated: bool
+
+
+class RollVideoRegistration(ApiModel):
+    mill_roll_no: str | None = Field(default=None, max_length=64)
+    declared_length_yd: float = Field(gt=0, le=2000)
+    declared_width_in: float = Field(gt=0, le=200)
+    dye_lot: str | None = Field(default=None, max_length=64)
+    simulated: bool = False
 
 
 class RollOut(ApiModel):
