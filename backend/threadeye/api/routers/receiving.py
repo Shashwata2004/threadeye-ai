@@ -88,8 +88,8 @@ def _lot_out(db: Session, lot: Lot) -> LotOut:
     )
 
 
-def _get_lot(db: Session, lot_id: uuid.UUID) -> Lot:
-    lot = db.get(Lot, lot_id)
+def _get_lot(db: Session, lot_id: uuid.UUID, *, lock: bool = False) -> Lot:
+    lot = db.get(Lot, lot_id, with_for_update={"key_share": True} if lock else None)
     if lot is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "lot not found")
     return lot
@@ -324,7 +324,7 @@ def decide_lot(
     db: Session = Depends(get_db),
 ) -> LotVerdictOut:
     """The supervisor's decision on the delivery (409 until the sample is inspected); audited."""
-    lot = _get_lot(db, lot_id)
+    lot = _get_lot(db, lot_id, lock=True)
     try:
         summary = svc.decide_lot(db, lot, body.decision, body.reason, actor, ip=client_ip(request))
     except svc.ReceivingError as exc:

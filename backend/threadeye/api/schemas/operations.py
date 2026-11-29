@@ -35,6 +35,24 @@ class RunOut(ApiModel):
     completed_at: datetime | None
 
 
+class DeliveryNotificationOut(ApiModel):
+    id: int
+    lot_id: uuid.UUID
+    challan: str
+    mill: str
+    decision: Literal["ACCEPT", "ACCEPT_WITH_REJECTS", "REJECT", "INSPECT_ALL"]
+    at: datetime
+
+
+class CuttingNotificationOut(ApiModel):
+    id: int
+    inspection_id: uuid.UUID
+    challan: str
+    roll_code: str
+    acknowledged_by: str | None
+    at: datetime
+
+
 class ScheduleIn(EvaluationIn):
     enabled: bool = True
 

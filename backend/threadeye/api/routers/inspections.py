@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import hashlib
 import io
-import json
 import re
 import time
 import uuid
@@ -52,7 +51,6 @@ from threadeye.api.schemas.inspection import (
 from threadeye.core.runner import RunnerEvent
 from threadeye.db import audit
 from threadeye.db.models import (
-    AuditLog,
     Buyer,
     CuttingPlan,
     DefectRow,
@@ -830,8 +828,7 @@ ZIP: dict[int | str, dict[str, Any]] = {200: {"content": {"application/zip": {}}
     response_class=Response,
     responses=ZIP,
     description="Claim pack for the failed rolls of a delivery (M5): an English claim letter to the mill, each "
-    "failed roll's inspection report, every defect photo, manifest.json and SHA256SUMS.txt (the checksum of "
-    "every file, and the head of the audit chain when the pack was made). Requires a delivery decision "
+    "failed roll's inspection report, available defect photos and completed clips. Requires a delivery decision "
     "to accept with rejects or reject, and signed QC roll claims; otherwise 409. Audited.",
 )
 def claim_pack(
@@ -900,8 +897,6 @@ def claim_pack(
         *(f for f in files if f.endswith("report.pdf")),
         *(f for f in files if f.endswith(".mp4")),
         *([f"photos/ ({photos} defect photos)"] if photos else []),
-        "manifest.json",
-        "SHA256SUMS.txt",
     ]
     files["claim_letter.pdf"] = build_claim_letter(
         ClaimData(
@@ -929,29 +924,12 @@ def claim_pack(
             files=enclosed,
         )
     )
-    chain_head = db.scalar(select(AuditLog.hash).order_by(AuditLog.id.desc()).limit(1))
-    manifest = {
-        "lot_id": str(lot.id),
-        "challan": lot.challan_no,
-        "mill": supplier.name,
-        "generated_at": now.isoformat(),
-        "generated_by": actor.display_name,
-        "audit_chain_head": chain_head,
-        "inspections": {i.roll.roll_code: str(i.inspection.id) for i in failed if i.inspection},
-        "files": [
-            {"path": path, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
-            for path, data in sorted(files.items())
-        ],
-    }
-    files["manifest.json"] = json.dumps(manifest, indent=1).encode()
-    files["SHA256SUMS.txt"] = "".join(
-        f"{hashlib.sha256(data).hexdigest()}  {path}\n" for path, data in sorted(files.items())
-    ).encode()
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         for path, data in sorted(files.items()):
             packed = zipfile.ZIP_STORED if path.endswith((".jpg", ".pdf")) else zipfile.ZIP_DEFLATED
             z.writestr(zipfile.ZipInfo(path, date_time=now.timetuple()[:6]), data, compress_type=packed)
+    content = buf.getvalue()
     audit.record(
         db,
         action="claim.pack",
@@ -962,14 +940,15 @@ def claim_pack(
         after={
             "rolls": [r.roll_code for r in rolls],
             "files": len(files),
-            "manifest_sha256": hashlib.sha256(files["manifest.json"]).hexdigest(),
+            "inspections": {i.roll.roll_code: str(i.inspection.id) for i in failed if i.inspection},
+            "zip_sha256": hashlib.sha256(content).hexdigest(),
         },
         ip=client_ip(request),
     )
     db.commit()
     name = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in lot.challan_no)
     return Response(
-        buf.getvalue(),
+        content,
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="claim-pack-{name}.zip"', "Cache-Control": "no-store"},
     )

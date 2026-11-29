@@ -17,15 +17,19 @@ export default function CuttingPage() {
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const query = useQuery({queryKey: ["cutting", id], queryFn: () => request<Cutting>(`/api/v1/inspections/${id}/cutting`)});
+  const query = useQuery({queryKey: ["cutting", id], queryFn: () => request<Cutting>(`/api/v1/inspections/${id}/cutting`),
+    refetchInterval: 15000});
   async function decide(action: "approve" | "acknowledge") {
     setBusy(true); setError("");
     try {await request(`/api/v1/inspections/${id}/cutting/${action}`, {}); await Promise.all([
       client.invalidateQueries({queryKey: ["cutting", id]}), client.invalidateQueries({queryKey: ["cutting-work"]}),
     ]);}
-    catch (e) {setError(e instanceof Error ? e.message : String(e));} finally {setBusy(false);}
+    catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      await client.invalidateQueries({queryKey: ["cutting", id]});
+    } finally {setBusy(false);}
   }
-  async function selectPolicy(selection: string) {
+  async function selectPolicy(selection: NonNullable<Cutting["policy_selection"]>) {
     setBusy(true); setError("");
     try {
       const updated = await request<Cutting>(`/api/v1/inspections/${id}/cutting/policy`, {selection}, "PUT");
@@ -36,6 +40,7 @@ export default function CuttingPage() {
     } finally {setBusy(false);}
   }
   const data = query.data;
+  const policyDisabled = busy || data?.policy_locked || data?.status !== "draft" || !hasPerm(me, "cutting.approve");
   return <div className={`${screenRoot} space-y-4`}>
     <Link className={ghostBtn} href="/cutting">{bi("Back to cutting work", "কাটিং কাজের তালিকায় ফিরুন")}</Link>
     <PageHeader title={bi("Cutting sheet", "কাটিং নির্দেশনা")} sample={!!data?.simulated}
@@ -45,12 +50,25 @@ export default function CuttingPage() {
     {(error || query.error) && <p role="alert" className="text-red-600">{error || query.error?.message}</p>}
     {query.isLoading && <p>{bi("Loading…", "লোড হচ্ছে…")}</p>}
     {data && <>
+      {data.approval_block_reason && <p role="alert" className="rounded border border-amber-500 bg-amber-500/10 p-3">
+        {data.approval_block_reason === "lot_rejected"
+          ? bi("The whole delivery was rejected for return. Do not cut this roll.",
+            "পুরো চালান ফেরত দেওয়ার সিদ্ধান্ত হয়েছে। এই রোল কাটবেন না।")
+          : data.approval_block_reason === "rejected"
+          ? bi("This roll is rejected for return to the mill. Cutting approval and receipt are blocked.",
+            "এই রোল মিলে ফেরত পাঠানোর সিদ্ধান্ত হয়েছে। কাটিং অনুমোদন ও গ্রহণ বন্ধ আছে।")
+          : data.approval_block_reason === "superseded"
+            ? bi("A newer finalized inspection exists for this roll. Open its cutting sheet.",
+              "এই রোলের আরও নতুন চূড়ান্ত পরীক্ষা আছে। সেই পরীক্ষার কাটিং নির্দেশনা খুলুন।")
+            : bi("Record the supervisor's Accept or Accept with claim decision before approving cutting.",
+              "কাটিং অনুমোদনের আগে সুপারভাইজারের গ্রহণ বা দাবি সহ গ্রহণের সিদ্ধান্ত রেকর্ড করুন।")}
+      </p>}
       <Card><label className="block space-y-2">
         <span className="font-semibold">{bi("Cutting policy", "কাটিং নীতি")}</span>
         <select aria-label={bi("Cutting policy", "কাটিং নীতি")} className={inputCls}
           value={data.policy_selection ?? "buyer"}
-          disabled={busy || data.policy_locked || data.status !== "draft" || !hasPerm(me, "cutting.approve")}
-          onChange={e => void selectPolicy(e.target.value)}>
+          disabled={policyDisabled}
+          onChange={e => void selectPolicy(e.target.value as NonNullable<Cutting["policy_selection"]>)}>
           <option value="buyer">{bi("Buyer policy (automatic default)", "বায়ারের নিয়ম (স্বয়ংক্রিয় নির্বাচন)")}</option>
           <option value="all">{bi("Skip every confirmed defect (1–4 points)", "সব নিশ্চিত ত্রুটি বাদ (১–৪ পয়েন্ট)")}</option>
           <option value="two_plus">{bi("Skip defects of 2 points or more", "২ পয়েন্ট বা বেশি হলে বাদ")}</option>
@@ -71,8 +89,8 @@ export default function CuttingPage() {
         <p className="mt-3 text-sm text-slate-500">{bi("Margin / minimum piece / minimum defect points", "মার্জিন / ন্যূনতম টুকরো / ন্যূনতম ত্রুটি পয়েন্ট")}: {data.plan.policy.margin_in} in / {data.plan.policy.min_piece_yd} yd / {data.plan.policy.min_points_to_cut} pt</p>
       </Card>
       <div className="flex flex-wrap gap-3">
-        {hasPerm(me, "cutting.approve") && data.status === "draft" && <button className={primaryBtn} disabled={busy} onClick={() => void decide("approve")}>{bi("Approve cutting plan", "কাটিং অনুমোদন")}</button>}
-        {hasPerm(me, "cutting.acknowledge") && data.status === "approved" && <button className={primaryBtn} disabled={busy} onClick={() => void decide("acknowledge")}>{bi("Acknowledge instructions", "নির্দেশনা গ্রহণ নিশ্চিত")}</button>}
+        {hasPerm(me, "cutting.approve") && data.status === "draft" && <button className={primaryBtn} disabled={busy || !!data.approval_block_reason} onClick={() => void decide("approve")}>{bi("Approve cutting plan", "কাটিং অনুমোদন")}</button>}
+        {hasPerm(me, "cutting.acknowledge") && data.status === "approved" && <button className={primaryBtn} disabled={busy || !!data.approval_block_reason} onClick={() => void decide("acknowledge")}>{bi("Acknowledge instructions", "নির্দেশনা গ্রহণ নিশ্চিত")}</button>}
         <a className={ghostBtn} target="_blank" rel="noopener" href={`/api/v1/inspections/${id}/cutting.pdf?lang=en`}>PDF · English</a>
         <a className={ghostBtn} target="_blank" rel="noopener" href={`/api/v1/inspections/${id}/cutting.pdf?lang=bn`}>PDF · বাংলা</a>
       </div>

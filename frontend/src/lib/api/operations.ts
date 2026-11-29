@@ -22,6 +22,7 @@ export interface Cutting {
   inspection_id: string; source_hash: string; simulated: boolean;
   policy_selection?: "buyer" | "all" | "two_plus" | "three_plus" | "four_plus";
   policy_locked?: boolean;
+  approval_block_reason?: "lot_rejected" | "rejected" | "superseded" | "awaiting_acceptance" | null;
   fabric?: {image_url: string; length_yd: number; width_cm: number} | null;
   defects?: {id: string; number: number; cls: string; start_yd: number; end_yd: number;
     across_start_cm: number; across_end_cm: number}[];
@@ -36,12 +37,17 @@ export interface CuttingWork {
   usable_yd: number; skipped_yd: number;
 }
 export interface Dashboard {
-  date: string; scope: string; rolls: number; verdicts: Record<string, number>; avg_per_100: number | null;
+  date: string | null; scope: string; rolls: number; verdicts: Record<string, number>; avg_per_100: number | null;
+  today: string;
   false_alarm_share: number | null; reviewed_detections: number; simulated_rolls: number;
   defect_mix: Record<string, number>;
   coverage_pct: number | null; by_machine: Record<string, number>; by_supplier: Record<string, number>;
   verification: Record<string, {run_id: string; status: string; passed: boolean | null; at: string}>;
   active: {id: string; roll_id: string; status: string}[];
+  filter_options: {
+    mills: {id: string; name: string}[];
+    lots: {id: string; challan: string; mill_id: string; mill: string}[];
+  };
 }
 
 export async function request<T>(url: string, body?: unknown, method = "POST"): Promise<T> {

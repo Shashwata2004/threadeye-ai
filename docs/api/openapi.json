@@ -771,6 +771,56 @@
         }
       }
     },
+    "/api/v1/delivery-notifications": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Delivery Notifications",
+        "operationId": "delivery_notifications_api_v1_delivery_notifications_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DeliveryNotificationOut"
+                  },
+                  "type": "array",
+                  "title": "Response Delivery Notifications Api V1 Delivery Notifications Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cutting-notifications": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Cutting Notifications",
+        "operationId": "cutting_notifications_api_v1_cutting_notifications_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CuttingNotificationOut"
+                  },
+                  "type": "array",
+                  "title": "Response Cutting Notifications Api V1 Cutting Notifications Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/dashboard": {
       "get": {
         "tags": [
@@ -778,15 +828,88 @@
         ],
         "summary": "Dashboard",
         "operationId": "dashboard_api_v1_dashboard_get",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Day"
+            }
+          },
+          {
+            "name": "mill_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mill Id"
+            }
+          },
+          {
+            "name": "lot_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lot Id"
+            }
+          },
+          {
+            "name": "all_time",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "All Time"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Dashboard Api V1 Dashboard Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -3549,7 +3672,7 @@
           "inspections"
         ],
         "summary": "Claim Pack",
-        "description": "Claim pack for the failed rolls of a delivery (M5): an English claim letter to the mill, each failed roll's inspection report, every defect photo, manifest.json and SHA256SUMS.txt (the checksum of every file, and the head of the audit chain when the pack was made). Requires a delivery decision to accept with rejects or reject, and signed QC roll claims; otherwise 409. Audited.",
+        "description": "Claim pack for the failed rolls of a delivery (M5): an English claim letter to the mill, each failed roll's inspection report, available defect photos and completed clips. Requires a delivery decision to accept with rejects or reject, and signed QC roll claims; otherwise 409. Audited.",
         "operationId": "claim_pack_api_v1_lots__lot_id__claim_pack_zip_get",
         "parameters": [
           {
@@ -4686,6 +4809,53 @@
         "type": "object",
         "title": "ContinuousRule"
       },
+      "CuttingNotificationOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "inspection_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Inspection Id"
+          },
+          "challan": {
+            "type": "string",
+            "title": "Challan"
+          },
+          "roll_code": {
+            "type": "string",
+            "title": "Roll Code"
+          },
+          "acknowledged_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acknowledged By"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "inspection_id",
+          "challan",
+          "roll_code",
+          "acknowledged_by",
+          "at"
+        ],
+        "title": "CuttingNotificationOut"
+      },
       "CuttingPolicy": {
         "properties": {
           "min_points_to_cut": {
@@ -5097,6 +5267,52 @@
           "decided_at"
         ],
         "title": "DefectOut"
+      },
+      "DeliveryNotificationOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "lot_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Lot Id"
+          },
+          "challan": {
+            "type": "string",
+            "title": "Challan"
+          },
+          "mill": {
+            "type": "string",
+            "title": "Mill"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "ACCEPT",
+              "ACCEPT_WITH_REJECTS",
+              "REJECT",
+              "INSPECT_ALL"
+            ],
+            "title": "Decision"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "lot_id",
+          "challan",
+          "mill",
+          "decision",
+          "at"
+        ],
+        "title": "DeliveryNotificationOut"
       },
       "DemoScheduleIn": {
         "properties": {

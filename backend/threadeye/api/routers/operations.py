@@ -6,18 +6,20 @@ import json
 import uuid
 import zipfile
 from collections import Counter
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import Response
-from sqlalchemy import func, select, true
+from sqlalchemy import String, cast, func, select, true
 from sqlalchemy.orm import Session
 
 from threadeye.api.deps import require
 from threadeye.api.schemas.operations import (
+    CuttingNotificationOut,
     CuttingPolicyIn,
+    DeliveryNotificationOut,
     DemoScheduleIn,
     EvaluationIn,
     MachineDetail,
@@ -35,6 +37,7 @@ from threadeye.core.scoring.profile import RuleProfile
 from threadeye.core.taxonomy import load_default_taxonomy
 from threadeye.db import audit
 from threadeye.db.models import (
+    AuditLog,
     Buyer,
     CuttingPlan,
     DefectRow,
@@ -231,27 +234,117 @@ def benchmark_history(
     )
 
 
+@router.get("/delivery-notifications", response_model=list[DeliveryNotificationOut])
+def delivery_notifications(
+    _: User = Depends(require(Perm.CLAIMS_WRITE)), db: Session = Depends(get_db)
+) -> list[dict[str, Any]]:
+    decision = AuditLog.after["decision"].as_string()
+    rows = db.execute(
+        select(AuditLog.id, Lot.id, Lot.challan_no, Supplier.name, decision, AuditLog.at)
+        .select_from(AuditLog)
+        .join(Lot, cast(Lot.id, String) == AuditLog.entity_id)
+        .join(Supplier, Supplier.id == Lot.supplier_id)
+        .where(
+            AuditLog.action == "lot.decision",
+            AuditLog.entity_type == "lot",
+            Lot.status != "archived",
+            decision.in_(["ACCEPT", "ACCEPT_WITH_REJECTS", "REJECT", "INSPECT_ALL"]),
+        )
+        .order_by(AuditLog.id.desc())
+        .limit(30)
+    )
+    return [
+        {"id": entry, "lot_id": lot, "challan": challan, "mill": mill, "decision": action, "at": at}
+        for entry, lot, challan, mill, action, at in rows
+    ]
+
+
+@router.get("/cutting-notifications", response_model=list[CuttingNotificationOut])
+def cutting_notifications(
+    _: User = Depends(require(Perm.CUTTING_APPROVE)), db: Session = Depends(get_db)
+) -> list[CuttingNotificationOut]:
+    rows = db.execute(
+        select(AuditLog.id, Inspection.id, Lot.challan_no, Roll.roll_code, User.display_name, AuditLog.at)
+        .select_from(AuditLog)
+        .join(Inspection, cast(Inspection.id, String) == AuditLog.entity_id)
+        .join(Roll, Roll.id == Inspection.roll_id)
+        .join(Lot, Lot.id == Roll.lot_id)
+        .outerjoin(User, User.id == AuditLog.actor_user_id)
+        .where(
+            AuditLog.action == "cutting.acknowledge",
+            AuditLog.entity_type == "inspection",
+            Lot.status != "archived",
+        )
+        .order_by(AuditLog.id.desc())
+        .limit(30)
+    )
+    return [
+        CuttingNotificationOut(
+            id=entry, inspection_id=inspection, challan=challan, roll_code=roll, acknowledged_by=by, at=at
+        )
+        for entry, inspection, challan, roll, by, at in rows
+    ]
+
+
 @router.get("/dashboard")
 def dashboard(
-    actor: User = Depends(require(Perm.DASHBOARD_OWN_SHIFT)), db: Session = Depends(get_db)
+    actor: User = Depends(require(Perm.DASHBOARD_OWN_SHIFT)),
+    db: Session = Depends(get_db),
+    day: date | None = None,
+    mill_id: uuid.UUID | None = None,
+    lot_id: uuid.UUID | None = None,
+    all_time: bool = False,
 ) -> dict[str, Any]:
-    today = datetime.now(ZoneInfo("Asia/Dhaka")).date()
-    start = datetime.combine(today, time.min, tzinfo=ZoneInfo("Asia/Dhaka"))
+    zone = ZoneInfo("Asia/Dhaka")
+    today = datetime.now(zone).date()
+    selected_day = day
+    if day is None and mill_id is None and lot_id is None and not all_time:
+        selected_day = today
+    if selected_day is not None and selected_day > today:
+        raise HTTPException(422, "select today or a previous date")
+    start = datetime.combine(selected_day or today, time.min, tzinfo=zone)
+    end = start + timedelta(days=1)
+    can_see_all = has_perm(actor.role, Perm.DASHBOARD_READ)
+    scope = Lot.status != "archived"
+    owner = true() if can_see_all else Inspection.inspector_id == actor.id
     query = (
         select(Inspection)
         .join(Roll, Roll.id == Inspection.roll_id)
         .join(Lot, Lot.id == Roll.lot_id)
-        .where(
-            Lot.status != "archived",
-            Inspection.finalized_at >= start,
-            Inspection.finalized_at < start + timedelta(days=1),
-        )
+        .where(scope, owner, Inspection.finalized_at.is_not(None))
     )
-    if not has_perm(actor.role, Perm.DASHBOARD_READ):
-        query = query.where(Inspection.inspector_id == actor.id)
-    inspections = list(db.scalars(query.order_by(Inspection.finalized_at)))
-    latest = {row.roll_id: row for row in inspections}
-    values = list(latest.values())
+    if selected_day is not None:
+        query = query.where(Inspection.finalized_at >= start, Inspection.finalized_at < end)
+    lot_options = (
+        select(Lot.id, Lot.challan_no, Supplier.id, Supplier.name)
+        .join(Supplier, Supplier.id == Lot.supplier_id)
+        .where(scope)
+        .order_by(Lot.challan_no, Lot.id)
+    )
+    if not can_see_all:
+        lot_options = lot_options.where(
+            select(Inspection.id)
+            .join(Roll, Roll.id == Inspection.roll_id)
+            .where(Roll.lot_id == Lot.id, owner, Inspection.finalized_at.is_not(None))
+            .exists()
+        )
+    lots = list(db.execute(lot_options))
+    mills = (
+        dict(db.execute(select(Supplier.id, Supplier.name)).all())
+        if can_see_all
+        else {mill: name for _, _, mill, name in lots}
+    )
+    if mill_id is not None:
+        query = query.where(Lot.supplier_id == mill_id)
+    if lot_id is not None:
+        query = query.where(Lot.id == lot_id)
+    ranked = query.with_only_columns(
+        Inspection.id,
+        func.row_number()
+        .over(partition_by=Inspection.roll_id, order_by=(Inspection.finalized_at.desc(), Inspection.id.desc()))
+        .label("rank"),
+    ).subquery()
+    values = list(db.scalars(select(Inspection).join(ranked, ranked.c.id == Inspection.id).where(ranked.c.rank == 1)))
     ids = [row.id for row in values]
     defects = list(db.scalars(select(DefectRow).where(DefectRow.inspection_id.in_(ids)))) if ids else []
     reviewed = [d for d in defects if d.origin == "detector" and d.status in {"confirmed", "rejected"}]
@@ -278,16 +371,16 @@ def dashboard(
                 select(Roll.id, Supplier.name)
                 .join(Lot, Lot.id == Roll.lot_id)
                 .join(Supplier, Supplier.id == Lot.supplier_id)
-                .where(Roll.id.in_(list(latest)))
+                .where(Roll.id.in_([row.roll_id for row in values]))
             )
         }
-        if latest
+        if values
         else {}
     )
     runs = list(
         db.scalars(
             select(OperationRun)
-            .where(OperationRun.kind == "verification", OperationRun.created_at >= start)
+            .where(OperationRun.kind == "verification", OperationRun.created_at >= start, OperationRun.created_at < end)
             .order_by(OperationRun.created_at.desc())
         )
     )
@@ -302,8 +395,15 @@ def dashboard(
                 "at": run.created_at.isoformat(),
             }
     return {
-        "date": str(today),
-        "scope": "all" if has_perm(actor.role, Perm.DASHBOARD_READ) else "own",
+        "date": selected_day.isoformat() if selected_day is not None else None,
+        "today": str(today),
+        "scope": "all" if can_see_all else "own",
+        "filter_options": {
+            "mills": [{"id": mill, "name": name} for mill, name in sorted(mills.items(), key=lambda item: item[1])],
+            "lots": [
+                {"id": lot, "challan": challan, "mill_id": mill, "mill": name} for lot, challan, mill, name in lots
+            ],
+        },
         "rolls": len(values),
         "verdicts": dict(Counter(row.system_verdict for row in values)),
         "avg_per_100": round(sum(points) / len(points), 2) if points else None,
@@ -433,6 +533,34 @@ def preview(body: PreviewIn, _: User = Depends(require(Perm.PROFILES_READ))) -> 
     }
 
 
+def cutting_block_reason(db: Session, inspection: Inspection, *, lock_lot: bool = False) -> str | None:
+    lot_query = select(Lot.decision).join(Roll, Roll.lot_id == Lot.id).where(Roll.id == inspection.roll_id)
+    # Serialize cutting writes with updates to the whole-delivery decision.
+    if lock_lot:
+        lot_query = lot_query.with_for_update(of=Lot, key_share=True)
+    if db.scalar(lot_query) == "REJECT":
+        return "lot_rejected"
+    latest = db.scalar(
+        select(Inspection)
+        .where(Inspection.roll_id == inspection.roll_id, Inspection.finalized_at.is_not(None))
+        .order_by(Inspection.finalized_at.desc(), Inspection.id.desc())
+        .limit(1)
+    )
+    if latest is not None and latest.final_verdict == "REJECT":
+        return "rejected"
+    if latest is None or latest.id != inspection.id:
+        return "superseded"
+    if inspection.final_verdict not in {"ACCEPT", "ACCEPT_WITH_CLAIM"}:
+        return "awaiting_acceptance"
+    return None
+
+
+def require_cutting_acceptance(db: Session, inspection: Inspection) -> None:
+    reason = cutting_block_reason(db, inspection, lock_lot=True)
+    if reason:
+        raise HTTPException(409, f"cutting blocked: {reason}")
+
+
 def cutting_data(db: Session, inspection_id: uuid.UUID) -> tuple[Inspection, dict[str, Any], str]:
     inspection = db.get(Inspection, inspection_id)
     if inspection is None:
@@ -447,6 +575,12 @@ def cutting_data(db: Session, inspection_id: uuid.UUID) -> tuple[Inspection, dic
     thresholds = {"all": 1, "two_plus": 2, "three_plus": 3, "four_plus": 4}
     if selection in thresholds:
         policy = policy.model_copy(update={"min_points_to_cut": thresholds[selection]})
+    # Approved sheets retain the policy and fingerprint they were issued with.
+    keep_shorter_pieces = (
+        bool(saved.plan.get("keep_shorter_pieces")) if saved is not None and saved.approved_at is not None else True
+    )
+    if keep_shorter_pieces:
+        policy = policy.model_copy(update={"min_piece_yd": policy.min_piece_yd / 2})
     defects = list(
         db.scalars(
             select(DefectRow)
@@ -469,6 +603,8 @@ def cutting_data(db: Session, inspection_id: uuid.UUID) -> tuple[Inspection, dic
     # inspection-specific and never changes the buyer's scoring profile.
     if selection != "buyer":
         source["cutting_policy_selection"] = selection
+    if keep_shorter_pieces:
+        source["keep_shorter_pieces"] = True
     fingerprint = hashlib.sha256(json.dumps(source, sort_keys=True).encode()).hexdigest()
     plan = cutting_sheet(
         float(source["length"]),
@@ -476,6 +612,7 @@ def cutting_data(db: Session, inspection_id: uuid.UUID) -> tuple[Inspection, dic
         policy,
     )
     plan["policy_selection"] = selection
+    plan["keep_shorter_pieces"] = keep_shorter_pieces
     return inspection, plan, fingerprint
 
 
@@ -492,6 +629,7 @@ def cutting_out(db: Session, inspection_id: uuid.UUID) -> dict[str, Any]:
         "source_hash": fingerprint,
         "policy_selection": calculated["policy_selection"],
         "policy_locked": bool(saved and saved.approved_at),
+        "approval_block_reason": cutting_block_reason(db, inspection),
         "plan": saved.plan if valid and saved else calculated,
         "simulated": inspection.is_simulated,
         "fabric": {
@@ -545,7 +683,9 @@ def cutting_queue(_: User = Depends(require(Perm.CUTTING_READ)), db: Session = D
     )
     result = []
     for saved, roll_code, challan in rows:
-        fingerprint = cutting_data(db, saved.inspection_id)[2]
+        inspection, _plan, fingerprint = cutting_data(db, saved.inspection_id)
+        if cutting_block_reason(db, inspection):
+            continue
         if saved.source_hash != fingerprint or saved.approved_at is None:
             continue
         result.append(
@@ -629,7 +769,8 @@ def approve_cutting(
     inspection_id: uuid.UUID, actor: User = Depends(require(Perm.CUTTING_APPROVE)), db: Session = Depends(get_db)
 ) -> dict[str, Any]:
     db.scalar(select(Inspection).where(Inspection.id == inspection_id).with_for_update())
-    _, plan, fingerprint = cutting_data(db, inspection_id)
+    inspection, plan, fingerprint = cutting_data(db, inspection_id)
+    require_cutting_acceptance(db, inspection)
     row = db.scalar(select(CuttingPlan).where(CuttingPlan.inspection_id == inspection_id))
     if row and row.source_hash == fingerprint and row.approved_at:
         return cutting_out(db, inspection_id)
@@ -649,7 +790,8 @@ def acknowledge_cutting(
     inspection_id: uuid.UUID, actor: User = Depends(require(Perm.CUTTING_ACKNOWLEDGE)), db: Session = Depends(get_db)
 ) -> dict[str, Any]:
     db.scalar(select(Inspection).where(Inspection.id == inspection_id).with_for_update())
-    _, _, fingerprint = cutting_data(db, inspection_id)
+    inspection, _, fingerprint = cutting_data(db, inspection_id)
+    require_cutting_acceptance(db, inspection)
     row = db.scalar(select(CuttingPlan).where(CuttingPlan.inspection_id == inspection_id).with_for_update())
     if row is None or row.approved_at is None or row.source_hash != fingerprint:
         raise HTTPException(409, "a current supervisor approval is required")
@@ -677,6 +819,21 @@ def cutting_pdf(
         detections_simulated=inspection.provider_snapshot["info"]["is_simulated"],
     )
     pdf.add_page()
+    block_reason = data["approval_block_reason"]
+    if block_reason == "lot_rejected":
+        notice = (
+            "পুরো চালান ফেরত দেওয়ার সিদ্ধান্ত হয়েছে। এই রোল কাটবেন না।"
+            if lang == "bn"
+            else "DO NOT CUT. The whole delivery was rejected for return."
+        )
+        pdf.multi_cell(0, 7, text=notice, new_x="LMARGIN", new_y="NEXT")
+    elif block_reason:
+        notice = (
+            "কাটিং বন্ধ আছে। রোলের সর্বশেষ পরীক্ষায় সুপারভাইজারের গ্রহণের সিদ্ধান্ত প্রয়োজন।"
+            if lang == "bn"
+            else "CUTTING BLOCKED. Supervisor acceptance on the roll's latest inspection is required."
+        )
+        pdf.multi_cell(0, 7, text=notice, new_x="LMARGIN", new_y="NEXT")
     pdf.multi_cell(
         0, 7, text=f"{inspection_id}\n{data['status']}\nSHA256: {data['source_hash']}", new_x="LMARGIN", new_y="NEXT"
     )
@@ -697,6 +854,9 @@ def cutting_pdf(
             text = f"{label}: {pending}"
         pdf.multi_cell(0, 7, text=text, new_x="LMARGIN", new_y="NEXT")
     plan = data["plan"]
+    if plan.get("keep_shorter_pieces"):
+        label = "ন্যূনতম টুকরো (বায়ারের নিয়মের অর্ধেক)" if lang == "bn" else "Minimum piece (half the buyer minimum)"
+        pdf.multi_cell(0, 7, text=f"{label}: {plan['policy']['min_piece_yd']:g} yd", new_x="LMARGIN", new_y="NEXT")
     pdf.multi_cell(
         0,
         7,

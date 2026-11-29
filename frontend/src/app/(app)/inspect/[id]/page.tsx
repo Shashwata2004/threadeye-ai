@@ -27,7 +27,7 @@ import { defectBox, frameAt, inView, YARD_CM } from "@/lib/live/geometry";
 /** The fields of a defect.upserted event the overlay needs to draw a box. */
 type LiveBox = Pick<
   Defect,
-  "defect_no" | "kind" | "status" | "start_yd" | "end_yd" | "center_yd" | "across_start_cm" | "across_end_cm"
+  "defect_no" | "origin" | "kind" | "status" | "start_yd" | "end_yd" | "center_yd" | "across_start_cm" | "across_end_cm"
 >;
 
 const TICK_MS = 300; // how often the browser asks the server to process the frames played so far

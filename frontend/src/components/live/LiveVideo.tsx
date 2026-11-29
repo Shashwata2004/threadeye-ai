@@ -140,11 +140,14 @@ export const LiveVideo = forwardRef<LiveVideoHandle, Props>(function LiveVideo(
         let y0 = b.y0 * s;
         let w = (b.x1 - b.x0) * s;
         let h = (b.y1 - b.y0) * s;
-        if (d.origin === "detector" && w < MIN_BOX_PX) {
+        // Review overlays follow the same visibility rule as fresh detections.
+        // A manually drawn box in this run keeps the exact rectangle the inspector drew.
+        const useDisplayMinimum = d.origin === "detector" || d.origin === "review";
+        if (useDisplayMinimum && w < MIN_BOX_PX) {
           x0 -= (MIN_BOX_PX - w) / 2;
           w = MIN_BOX_PX;
         }
-        if (d.origin === "detector" && h < MIN_BOX_PX) {
+        if (useDisplayMinimum && h < MIN_BOX_PX) {
           y0 -= (MIN_BOX_PX - h) / 2;
           h = MIN_BOX_PX;
         }

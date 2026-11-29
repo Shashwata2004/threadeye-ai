@@ -270,7 +270,7 @@ class Runner:
             self.manual.append(item)
             self.prior_reviews.append(item)
             self.manual_states[item.defect_no] = DefectState(
-                status=review["status"],
+                status="rejected" if review["status"] == "rejected" else "pending",
                 reject_reason=review.get("reason"),
                 length_override_in=item.length_in,
             )

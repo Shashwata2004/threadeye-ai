@@ -76,7 +76,8 @@ def test_prior_reviews_carry_both_outcomes_and_restore_without_duplicate_alerts(
     events = runner.run_to_end()
     views = runner.views()
     assert views["R-01"]["kind"] == "nondefect" and views["R-01"]["points"] is None
-    assert views["R-02"]["status"] == "confirmed" and views["R-02"]["origin"] == "review"
+    assert views["R-02"]["status"] == "pending" and views["R-02"]["origin"] == "review"
+    assert "R-02" in runner.pending_defects()
     assert not [v for v in views.values() if v["origin"] == "detector" and v["current_cls"] in {"hole", "stain"}]
     assert any(
         d.get("suppressed_by_review") == "R-01"

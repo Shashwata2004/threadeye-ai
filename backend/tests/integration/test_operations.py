@@ -6,7 +6,9 @@ import shutil
 import subprocess
 import uuid
 import zipfile
+from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
@@ -114,8 +116,8 @@ def test_job_failure_is_persisted_and_does_not_expose_exception(
     assert run["status"] == "failed" and "private" not in run["error"]
 
 
-def finalized(client: TestClient) -> str:
-    code = _lot_with_roll(client)
+def finalized(client: TestClient, roll_code: str | None = None) -> str:
+    code = roll_code or _lot_with_roll(client)
     inspection = _start(client, code)
     id_ = inspection["id"]
     _run_to_end(client, id_)
@@ -124,6 +126,69 @@ def finalized(client: TestClient) -> str:
     response = client.post(f"/api/v1/inspections/{id_}/finalize")
     assert response.status_code == 200, response.text
     return str(id_)
+
+
+def test_dashboard_filters_by_dhaka_day_mill_and_challan(client: TestClient) -> None:
+    current = finalized(client)
+    earlier = finalized(client, _lot_with_roll(client, profile="Default 4-point"))
+    with get_sessionmaker()() as db:
+        older = db.get(Inspection, uuid.UUID(earlier))
+        assert older is not None
+        older.finalized_at = datetime.now(ZoneInfo("Asia/Dhaka")) - timedelta(days=1)
+        yesterday = older.finalized_at.date().isoformat()
+        db.commit()
+    login(client, "supervisor")
+    current_lot = client.get(f"/api/v1/inspections/{current}").json()["roll"]["lot_id"]
+    older_lot = client.get(f"/api/v1/inspections/{earlier}").json()["roll"]["lot_id"]
+    today = client.get("/api/v1/dashboard")
+    assert today.status_code == 200, today.text
+    assert today.json()["rolls"] == 1
+    all_time = client.get("/api/v1/dashboard", params={"all_time": "true"}).json()
+    assert all_time["date"] is None and all_time["rolls"] == 2
+    assert today.json()["today"] == today.json()["date"]
+    options = today.json()["filter_options"]
+    assert {item["id"] for item in options["lots"]} == {current_lot, older_lot}
+    assert options["mills"]
+    past = client.get("/api/v1/dashboard", params={"day": yesterday}).json()
+    assert past["date"] == yesterday and past["rolls"] == 1
+    option = next(item for item in past["filter_options"]["lots"] if item["id"] == older_lot)
+    challan_only = client.get("/api/v1/dashboard", params={"lot_id": older_lot}).json()
+    assert challan_only["date"] is None and challan_only["rolls"] == 1
+    assert challan_only["verdicts"] == past["verdicts"]
+    mill_only = client.get("/api/v1/dashboard", params={"mill_id": option["mill_id"]}).json()
+    assert mill_only["date"] is None and mill_only["rolls"] == 2
+    both = client.get("/api/v1/dashboard", params={"mill_id": option["mill_id"], "lot_id": older_lot}).json()
+    assert both["date"] is None and both["rolls"] == 1
+    today_and_challan = client.get(
+        "/api/v1/dashboard", params={"day": today.json()["today"], "lot_id": older_lot}
+    ).json()
+    assert today_and_challan["rolls"] == 0
+    params = {"day": yesterday, "mill_id": option["mill_id"], "lot_id": option["id"]}
+    assert client.get("/api/v1/dashboard", params=params).json()["verdicts"] == past["verdicts"]
+    assert client.get("/api/v1/dashboard", params={**params, "lot_id": current_lot}).json()["rolls"] == 0
+    assert client.get("/api/v1/dashboard", params={**params, "mill_id": str(uuid.uuid4())}).json()["rolls"] == 0
+    empty_day = client.get("/api/v1/dashboard", params={"day": "2000-01-01"}).json()
+    assert empty_day["rolls"] == 0
+    assert empty_day["filter_options"] == options
+
+
+def test_delivery_decision_appears_for_merchandisers(client: TestClient) -> None:
+    id_ = finalized(client)
+    login(client, "supervisor")
+    roll = client.get(f"/api/v1/inspections/{id_}").json()["roll"]
+    assert client.get("/api/v1/delivery-notifications").status_code == 403
+    login(client, "merchandiser")
+    assert client.get("/api/v1/delivery-notifications").json() == []
+    login(client, "supervisor")
+    decision = client.post(
+        f"/api/v1/lots/{roll['lot_id']}/decision", json={"decision": "REJECT", "reason": "Reviewed the delivery"}
+    )
+    assert decision.status_code == 200, decision.text
+    login(client, "merchandiser")
+    feed = client.get("/api/v1/delivery-notifications")
+    assert feed.status_code == 200, feed.text
+    (entry,) = feed.json()
+    assert (entry["lot_id"], entry["challan"], entry["decision"]) == (roll["lot_id"], roll["challan_no"], "REJECT")
 
 
 def test_cutting_policy_defaults_persists_and_locks_without_changing_score(client: TestClient) -> None:
@@ -138,6 +203,8 @@ def test_cutting_policy_defaults_persists_and_locks_without_changing_score(clien
     score = client.get(f"/api/v1/inspections/{id_}").json()
     assert original["policy_selection"] == "buyer" and original["policy_locked"] is False
     assert original["plan"]["policy"]["min_points_to_cut"] == 2
+    assert original["plan"]["policy"]["min_piece_yd"] == 0.5
+    assert original["plan"]["policy"]["margin_in"] == 2
     for selection, points in [("all", 1), ("three_plus", 3), ("four_plus", 4), ("two_plus", 2), ("buyer", 2)]:
         response = client.put(url + "/policy", json={"selection": selection})
         assert response.status_code == 200, response.text
@@ -146,12 +213,21 @@ def test_cutting_policy_defaults_persists_and_locks_without_changing_score(clien
         assert client.get(url).json()["source_hash"] == response.json()["source_hash"]
     assert client.get(url).json()["source_hash"] == original["source_hash"]
     all_defects = client.put(url + "/policy", json={"selection": "all"}).json()
+    assert all_defects["plan"]["policy"]["min_piece_yd"] == 0.5
+    assert client.get(url).json()["source_hash"] == all_defects["source_hash"]
     assert client.get("/api/v1/inspections").json()[0]["cutting_status"] == "draft"
     assert all_defects["plan"]["skipped_yd"] >= original["plan"]["skipped_yd"]
     assert client.put(url + "/policy", json={"selection": "invalid"}).status_code == 422
     login(client, "cutting")
     assert client.put(url + "/policy", json={"selection": "buyer"}).status_code == 403
     login(client, "supervisor")
+    assert (
+        client.post(
+            f"/api/v1/inspections/{id_}/decision",
+            json={"final_verdict": "ACCEPT", "reason": "Accepted for cutting"},
+        ).status_code
+        == 200
+    )
     assert client.post(url + "/approve").json()["policy_locked"] is True
     assert client.put(url + "/policy", json={"selection": "buyer"}).status_code == 409
     persisted = client.get(url).json()
@@ -182,9 +258,106 @@ def test_cutting_policy_defaults_persists_and_locks_without_changing_score(clien
     assert client.get("/api/v1/cutting").json() == []
 
 
+@pytest.mark.parametrize("decision", [None, "REJECT", "ACCEPT", "ACCEPT_WITH_CLAIM"])
+def test_cutting_requires_supervisor_acceptance(client: TestClient, decision: str | None) -> None:
+    id_ = finalized(client)
+    login(client, "supervisor")
+    if decision:
+        response = client.post(
+            f"/api/v1/inspections/{id_}/decision",
+            json={"final_verdict": decision, "reason": "Reviewed roll disposition"},
+        )
+        assert response.status_code == 200, response.text
+    url = f"/api/v1/inspections/{id_}/cutting"
+    blocked = decision not in {"ACCEPT", "ACCEPT_WITH_CLAIM"}
+    plan = client.get(url)
+    assert plan.status_code == 200
+    assert bool(plan.json()["approval_block_reason"]) == blocked
+    assert client.post(url + "/approve").status_code == (409 if blocked else 200)
+    login(client, "cutting")
+    assert len(client.get("/api/v1/cutting").json()) == (0 if blocked else 1)
+    assert client.post(url + "/acknowledge").status_code == (409 if blocked else 200)
+
+
+def test_later_rejected_inspection_blocks_old_cutting_work(client: TestClient) -> None:
+    id_ = finalized(client)
+    login(client, "supervisor")
+    inspection = client.get(f"/api/v1/inspections/{id_}").json()
+    assert (
+        client.post(
+            f"/api/v1/inspections/{id_}/decision",
+            json={"final_verdict": "ACCEPT", "reason": "Accepted for cutting"},
+        ).status_code
+        == 200
+    )
+    url = f"/api/v1/inspections/{id_}/cutting"
+    approved = client.post(url + "/approve").json()
+    login(client, "cutting")
+    acknowledged = client.post(url + "/acknowledge").json()
+    assert len(client.get("/api/v1/cutting").json()) == 1
+    newer = finalized(client, inspection["roll"]["roll_code"])
+    login(client, "supervisor")
+    assert (
+        client.post(
+            f"/api/v1/inspections/{newer}/decision",
+            json={"final_verdict": "REJECT", "reason": "Return after reinspection"},
+        ).status_code
+        == 200
+    )
+    assert client.post(url + "/approve").status_code == 409
+    login(client, "cutting")
+    assert client.get("/api/v1/cutting").json() == []
+    assert client.post(url + "/acknowledge").status_code == 409
+    history = client.get(url).json()
+    assert history["approval_block_reason"] == "rejected"
+    assert history["approved_at"] == approved["approved_at"]
+    assert history["acknowledged_at"] == acknowledged["acknowledged_at"]
+
+
+@pytest.mark.parametrize("lot_decision", ["REJECT", "ACCEPT_WITH_REJECTS"])
+def test_whole_delivery_decision_controls_approved_cutting(client: TestClient, lot_decision: str) -> None:
+    id_ = finalized(client)
+    login(client, "supervisor")
+    inspection_url = f"/api/v1/inspections/{id_}"
+    lot_id = client.get(inspection_url).json()["roll"]["lot_id"]
+    response = client.post(
+        inspection_url + "/decision", json={"final_verdict": "ACCEPT", "reason": "Accepted for cutting"}
+    )
+    assert response.status_code == 200, response.text
+    cutting_url = inspection_url + "/cutting"
+    approved = client.post(cutting_url + "/approve")
+    assert approved.status_code == 200, approved.text
+    assert len(client.get("/api/v1/cutting").json()) == 1
+
+    decision = client.post(
+        f"/api/v1/lots/{lot_id}/decision", json={"decision": lot_decision, "reason": "Reviewed the delivery"}
+    )
+    assert decision.status_code == 200, decision.text
+    blocked = lot_decision == "REJECT"
+    plan = client.get(cutting_url).json()
+    assert plan["approval_block_reason"] == ("lot_rejected" if blocked else None)
+    assert plan["approved_at"] == approved.json()["approved_at"]
+    assert client.post(cutting_url + "/approve").status_code == (409 if blocked else 200)
+
+    login(client, "cutting")
+    queue = client.get("/api/v1/cutting").json()
+    assert [item["inspection_id"] for item in queue] == ([] if blocked else [id_])
+    assert client.post(cutting_url + "/acknowledge").status_code == (409 if blocked else 200)
+    if blocked and (pdftotext := shutil.which("pdftotext")):
+        pdf = client.get(cutting_url + ".pdf?lang=en")
+        assert pdf.status_code == 200
+        text = subprocess.run(  # noqa: S603 - fixed pdftotext command, isolated test PDF on stdin
+            [pdftotext, "-", "-"], input=pdf.content, capture_output=True, check=True
+        ).stdout.decode()
+        assert "DO NOT CUT" in text
+
+
 def test_cutting_approval_acknowledgment_pdf_and_labels(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     id_ = finalized(client)
     login(client, "supervisor")
+    feed_url = "/api/v1/cutting-notifications"
+    assert client.get(feed_url).json() == []
+    roll = client.get(f"/api/v1/inspections/{id_}").json()["roll"]
     plan = client.get(f"/api/v1/inspections/{id_}/cutting").json()
     assert plan["status"] == "draft"
     with get_sessionmaker()() as db:
@@ -216,6 +389,13 @@ def test_cutting_approval_acknowledgment_pdf_and_labels(client: TestClient, monk
     assert client.post(f"/api/v1/inspections/{id_}/cutting/acknowledge").status_code == 409
     assert client.post(f"/api/v1/inspections/{id_}/cutting/approve").status_code == 403
     login(client, "supervisor")
+    assert (
+        client.post(
+            f"/api/v1/inspections/{id_}/decision",
+            json={"final_verdict": "ACCEPT", "reason": "Accepted for cutting"},
+        ).status_code
+        == 200
+    )
     assert client.post(f"/api/v1/inspections/{id_}/cutting/approve").json()["status"] == "approved"
     assert client.post(f"/api/v1/inspections/{id_}/cutting/approve").status_code == 200
     if pdftotext := shutil.which("pdftotext"):
@@ -225,7 +405,18 @@ def test_cutting_approval_acknowledgment_pdf_and_labels(client: TestClient, monk
         ).stdout.decode()
         assert "Acknowledged by: Not yet recorded" in text
     login(client, "cutting")
+    assert client.get(feed_url).status_code == 403
     assert client.post(f"/api/v1/inspections/{id_}/cutting/acknowledge").json()["status"] == "acknowledged"
+    assert client.post(f"/api/v1/inspections/{id_}/cutting/acknowledge").status_code == 200
+    login(client, "supervisor")
+    feed = client.get(feed_url)
+    assert feed.status_code == 200, feed.text
+    (receipt,) = feed.json()
+    assert receipt["inspection_id"] == id_
+    assert receipt["challan"] == roll["challan_no"]
+    assert receipt["roll_code"] == roll["roll_code"]
+    assert receipt["acknowledged_by"]
+    login(client, "cutting")
     pdf = client.get(f"/api/v1/inspections/{id_}/cutting.pdf?lang=bn")
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF-")
     if pdftotext := shutil.which("pdftotext"):

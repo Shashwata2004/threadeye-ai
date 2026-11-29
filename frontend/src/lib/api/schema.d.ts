@@ -266,6 +266,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/delivery-notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Delivery Notifications */
+        get: operations["delivery_notifications_api_v1_delivery_notifications_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cutting-notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cutting Notifications */
+        get: operations["cutting_notifications_api_v1_cutting_notifications_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dashboard": {
         parameters: {
             query?: never;
@@ -1308,7 +1342,7 @@ export interface paths {
         };
         /**
          * Claim Pack
-         * @description Claim pack for the failed rolls of a delivery (M5): an English claim letter to the mill, each failed roll's inspection report, every defect photo, manifest.json and SHA256SUMS.txt (the checksum of every file, and the head of the audit chain when the pack was made). Requires a delivery decision to accept with rejects or reject, and signed QC roll claims; otherwise 409. Audited.
+         * @description Claim pack for the failed rolls of a delivery (M5): an English claim letter to the mill, each failed roll's inspection report, available defect photos and completed clips. Requires a delivery decision to accept with rejects or reject, and signed QC roll claims; otherwise 409. Audited.
          */
         get: operations["claim_pack_api_v1_lots__lot_id__claim_pack_zip_get"];
         put?: never;
@@ -1706,6 +1740,27 @@ export interface components {
              */
             classes_always: string[];
         };
+        /** CuttingNotificationOut */
+        CuttingNotificationOut: {
+            /** Id */
+            id: number;
+            /**
+             * Inspection Id
+             * Format: uuid
+             */
+            inspection_id: string;
+            /** Challan */
+            challan: string;
+            /** Roll Code */
+            roll_code: string;
+            /** Acknowledged By */
+            acknowledged_by: string | null;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+        };
         /** CuttingPolicy */
         CuttingPolicy: {
             /**
@@ -1850,6 +1905,30 @@ export interface components {
             crop_url: string | null;
             /** Decided At */
             decided_at: string | null;
+        };
+        /** DeliveryNotificationOut */
+        DeliveryNotificationOut: {
+            /** Id */
+            id: number;
+            /**
+             * Lot Id
+             * Format: uuid
+             */
+            lot_id: string;
+            /** Challan */
+            challan: string;
+            /** Mill */
+            mill: string;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "ACCEPT" | "ACCEPT_WITH_REJECTS" | "REJECT" | "INSPECT_ALL";
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
         };
         /** DemoScheduleIn */
         DemoScheduleIn: {
@@ -4222,9 +4301,54 @@ export interface operations {
             };
         };
     };
-    dashboard_api_v1_dashboard_get: {
+    delivery_notifications_api_v1_delivery_notifications_get: {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryNotificationOut"][];
+                };
+            };
+        };
+    };
+    cutting_notifications_api_v1_cutting_notifications_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CuttingNotificationOut"][];
+                };
+            };
+        };
+    };
+    dashboard_api_v1_dashboard_get: {
+        parameters: {
+            query?: {
+                day?: string | null;
+                mill_id?: string | null;
+                lot_id?: string | null;
+                all_time?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4240,6 +4364,15 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

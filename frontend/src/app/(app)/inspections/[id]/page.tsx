@@ -5,14 +5,14 @@ import { useTranslations } from "next-intl";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ProviderBadge } from "@/components/badges";
 import { InspectionEvidenceTools, MeasurementPanel } from "@/components/InspectionOperations";
 import { Button, inputClass } from "@/components/form";
 import { Lightbox, largePhoto } from "@/components/Lightbox";
 import { api, hasPerm, idempotencyKey, type Defect, type Inspection } from "@/lib/api/client";
 import { errorDetail, useDefects, useInspection, useMe } from "@/lib/api/hooks";
-import { Card, CardTitle, useBi } from "@/components/screenKit";
+import { Card, CardTitle, ghostBtn, primaryBtn, useBi } from "@/components/screenKit";
 
 const DefectHeatmap = dynamic(() => import("@/components/charts/DefectHeatmap"), { ssr: false });
 
@@ -39,7 +39,10 @@ function decisionDraft(id: string): {choice?: string; reason?: string} {
 
 function DecisionPanel({ id, insp }: { id: string; insp: Inspection }) {
   const t = useTranslations();
+  const bi = useBi();
   const queryClient = useQueryClient();
+  const deliveryDialog = useRef<HTMLDialogElement>(null);
+  const lotId = insp.roll.lot_id;
   const systemVerdict = insp.system_verdict ?? "";
   const locked = !!insp.final_verdict;
   const [choice, setChoice] = useState<string>(() => insp.final_verdict ?? decisionDraft(id).choice ?? (systemVerdict === "PASS" ? "ACCEPT" : "REJECT"));
@@ -52,6 +55,24 @@ function DecisionPanel({ id, insp }: { id: string; insp: Inspection }) {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const override = (systemVerdict === "PASS" && choice === "REJECT") || (systemVerdict === "FAIL" && choice === "ACCEPT");
+  async function promptForDeliveryDecision() {
+    try {
+      const { data: lot } = await api.GET("/api/v1/lots/{lot_id}/verdict", {
+        params: { path: { lot_id: lotId } },
+        cache: "no-store",
+      });
+      if (!lot) return;
+      queryClient.setQueryData(["lot-verdict", lotId], lot);
+      const decisionPending = !lot.decision || lot.decision.decision === "INSPECT_ALL";
+      if (decisionPending && lot.inspected === lot.total_rolls && lot.rolls.length === lot.total_rolls
+        && lot.rolls.some((roll) => roll.inspection_id === id)
+        && lot.rolls.every((roll) => roll.final_verdict)) {
+        deliveryDialog.current?.showModal();
+      }
+    } catch {
+      // The roll decision is already saved. The delivery remains accessible from its page.
+    }
+  }
   async function save() {
     if (locked || saving) return;
     setSaving(true);
@@ -67,6 +88,7 @@ function DecisionPanel({ id, insp }: { id: string; insp: Inspection }) {
         queryClient.setQueryData(["inspection", id], data);
         setSaved(true);
         try {sessionStorage.removeItem(`threadeye.decision.${id}`);} catch { /* Optional draft storage. */ }
+        void promptForDeliveryDecision();
       } else {
         setError(errorDetail(err, response.status));
         if (response.status === 409) await queryClient.invalidateQueries({queryKey: ["inspection", id]});
@@ -113,6 +135,23 @@ function DecisionPanel({ id, insp }: { id: string; insp: Inspection }) {
           {saving ? t("live.saving") : t("verdict.decide")}
         </Button>}
 
+      <dialog ref={deliveryDialog} aria-labelledby="delivery-decision-prompt-title"
+        className="m-auto w-[calc(100%-2rem)] max-w-md rounded-lg border border-(--te-line) bg-(--te-linen-card) p-5 text-(--te-ink) backdrop:bg-black/40">
+        <h2 id="delivery-decision-prompt-title" className="font-semibold">
+          {bi("All roll decisions are recorded", "সব রোলের সিদ্ধান্ত রেকর্ড হয়েছে")}
+        </h2>
+        <p className="my-3 text-sm">
+          {bi(`Record the decision for delivery ${insp.roll.challan_no}.`, `${insp.roll.challan_no} চালানের সিদ্ধান্ত রেকর্ড করুন।`)}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Link href={`/lots/${lotId}#lot-decision`} className={primaryBtn} onClick={() => deliveryDialog.current?.close()}>
+            {bi("Open delivery decision", "চালানের সিদ্ধান্ত খুলুন")}
+          </Link>
+          <form method="dialog">
+            <button className={ghostBtn}>{bi("Later", "পরে")}</button>
+          </form>
+        </div>
+      </dialog>
     </section>
   );
 }

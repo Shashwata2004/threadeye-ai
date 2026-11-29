@@ -129,10 +129,9 @@ def test_supplier_scorecard_from_finalized_rolls(client: TestClient) -> None:
     assert delivery["shortage_yd"] > 0 and 0 < mill["shortage"] <= 1
 
 
-def test_claim_pack_holds_the_letter_reports_photos_and_their_checksums(client: TestClient) -> None:
+def test_claim_pack_contains_evidence_and_records_the_zip_checksum_in_audit(client: TestClient) -> None:
     import hashlib
     import io
-    import json
     import zipfile
 
     lot_id, codes = _lot(client, "CH-CLAIM-1", 2)
@@ -186,16 +185,12 @@ def test_claim_pack_holds_the_letter_reports_photos_and_their_checksums(client: 
     assert "claim-pack-CH-CLAIM-1.zip" in r.headers["content-disposition"]
     z = zipfile.ZipFile(io.BytesIO(r.content))
     names = set(z.namelist())
-    assert {"claim_letter.pdf", f"rolls/{codes[0]}/report.pdf", "manifest.json", "SHA256SUMS.txt"} <= names
+    assert {"claim_letter.pdf", f"rolls/{codes[0]}/report.pdf"} <= names
+    assert not names.intersection({"manifest.json", "SHA256SUMS.txt"})
     assert any(n.startswith(f"photos/{codes[0]}/") and n.endswith(".jpg") for n in names)
     assert z.read("claim_letter.pdf").startswith(b"%PDF")
-    # Every checksum holds: the manifest's for every other file, SHA256SUMS for every file but itself.
-    manifest = json.loads(z.read("manifest.json"))
-    assert manifest["audit_chain_head"] and manifest["inspections"].keys() == {codes[0]}
-    for f in manifest["files"]:
-        assert hashlib.sha256(z.read(f["path"])).hexdigest() == f["sha256"]
-    sums = dict(reversed(line.split("  ")) for line in z.read("SHA256SUMS.txt").decode().splitlines())
-    assert set(sums) == names - {"SHA256SUMS.txt"}
-    assert all(hashlib.sha256(z.read(n)).hexdigest() == h for n, h in sums.items())
     with get_sessionmaker()() as db:
-        assert "claim.pack" in set(db.scalars(select(AuditLog.action)).all())
+        entry = db.scalar(select(AuditLog).where(AuditLog.action == "claim.pack"))
+        assert entry is not None and entry.after is not None
+        assert entry.after["inspections"] == {codes[0]: insp_id}
+        assert entry.after["zip_sha256"] == hashlib.sha256(r.content).hexdigest()

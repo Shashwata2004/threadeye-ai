@@ -2,7 +2,7 @@
 
 It states what was received, how it was inspected (4-point, the rule profile and its threshold), which rolls
 failed with their points, the main defects, the decision and the request, and points to the evidence in the
-pack (each roll's report with photos, every file's SHA-256 in SHA256SUMS.txt). Honesty rules as for every
+pack (each roll's report and available photos and clips). Honesty rules as for every
 report: the SIMULATED watermark and notes when the video or the detections are simulated; no money amounts
 (the purchase terms set them).
 """
@@ -13,6 +13,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
+
+from fpdf.fonts import FontFace
 
 from threadeye.core.taxonomy import load_default_taxonomy
 from threadeye.reports.pdf import ThreadEyePDF
@@ -112,29 +114,30 @@ def build_claim_letter(c: ClaimData) -> bytes:
         f"{len(c.rolls)} roll(s) did not meet the standard:",
     )
 
-    widths = (24, 26, 22, 22, 22, 0)
     head = ("Roll", "Mill roll no.", "Length (yd)", "Points", "Per 100 sq yd", "Decision")
-    pdf.use_font(9, bold=True)
-    pdf.set_fill_color(235, 238, 242)
-    for w, t in zip(widths, head, strict=True):
-        pdf.cell(w, 6, t, border=1, fill=True, new_x="RIGHT", new_y="TOP")
-    pdf.ln(6)
     pdf.use_font(9)
-    for r in c.rolls:
-        length = f"{r.declared_length_yd:g}"
-        if r.yards_inspected is not None:
-            length = f"{r.yards_inspected:.1f}/{length}"
-        cells = (
-            r.roll_code,
-            r.mill_roll_no,
-            length,
-            "" if r.points_total is None else str(r.points_total),
-            "" if r.points_per_100 is None else f"{r.points_per_100:.2f}",
-            DECISION_TEXT.get(r.final_verdict, r.final_verdict or ""),
-        )
-        for w, t in zip(widths, cells, strict=True):
-            pdf.cell(w, 6, t, border=1, new_x="RIGHT", new_y="TOP")
-        pdf.ln(6)
+    with pdf.table(
+        col_widths=(43, 43, 24, 14, 24, 42),
+        line_height=4.5,
+        padding=1.2,
+        text_align="LEFT",
+        headings_style=FontFace(emphasis="B", fill_color=(235, 238, 242)),
+    ) as table:
+        table.row(head)
+        for r in c.rolls:
+            length = f"{r.declared_length_yd:g}"
+            if r.yards_inspected is not None:
+                length = f"{r.yards_inspected:.1f}/{length}"
+            table.row(
+                (
+                    r.roll_code,
+                    r.mill_roll_no,
+                    length,
+                    "" if r.points_total is None else str(r.points_total),
+                    "" if r.points_per_100 is None else f"{r.points_per_100:.2f}",
+                    DECISION_TEXT.get(r.final_verdict, r.final_verdict or ""),
+                )
+            )
     pdf.use_font(7.5)
     pdf.set_text_color(90, 90, 90)
     pdf.cell(0, 4, "Length: yards inspected / yards declared on the challan.", new_x="LMARGIN", new_y="NEXT")
@@ -163,8 +166,7 @@ def build_claim_letter(c: ClaimData) -> bytes:
     _para(
         pdf,
         "The enclosed inspection reports show every defect with its position (yard along the roll, centimetres "
-        "from the edge), its size, its points and a photo. Every file in this pack is listed with its SHA-256 "
-        "checksum in SHA256SUMS.txt, so you can check that nothing was changed after the inspection.",
+        "from the edge), its size, its points, and a photo where available.",
     )
     if c.files:
         _para(pdf, "Enclosed: " + "; ".join(c.files) + ".", 8.5, h=4.2)

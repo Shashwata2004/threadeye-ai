@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { ModeBanner } from "@/components/badges";
+import { Notifications } from "@/components/Notifications";
 import { ThreadSpool } from "@/components/FabricArt";
 import { LanguageToggle } from "@/components/LanguageToggle";
 import { ThemeToggle, useTheme } from "@/components/ThemeToggle";
@@ -80,6 +81,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           <span className="text-sm text-(--te-ink-soft)" data-testid="current-user">
             {me.display_name} · {t(`roles.${me.role}`)}
           </span>
+          {me.role === "qc_supervisor" && <Notifications key={`cutting-${me.id}`} userId={me.id} kind="cutting"/>}
+          {hasPerm(me, "claims.write") && <Notifications key={`delivery-${me.id}`} userId={me.id} kind="delivery"/>}
           <ThemeToggle />
           <LanguageToggle loggedIn />
           <button
