@@ -90,8 +90,16 @@ def test_lot_verdict_follows_the_rolls_and_a_supervisor_decides(client: TestClie
     assert (d["decision"], d["reason"], d["lot_verdict"]) == ("ACCEPT", "sample passed", "ACCEPT")
     assert d["decided_by"] and d["decided_at"]
     assert client.get(f"/api/v1/lots/{lot_id}/verdict").json()["decision"]["decision"] == "ACCEPT"
+    second = client.post(f"/api/v1/lots/{lot_id}/decision", json={"decision": "REJECT", "reason": "changed mind"})
+    assert second.status_code == 409
+    persisted = client.get(f"/api/v1/lots/{lot_id}/verdict").json()["decision"]
+    assert (persisted["decision"], persisted["reason"], persisted["lot_verdict"]) == (
+        "ACCEPT",
+        "sample passed",
+        "ACCEPT",
+    )
     with get_sessionmaker()() as db:
-        assert "lot.decision" in set(db.scalars(select(AuditLog.action)).all())
+        assert db.query(AuditLog).filter(AuditLog.action == "lot.decision").count() == 1
 
 
 def test_a_failed_roll_counts_as_failed_when_accepted_with_a_claim(client: TestClient) -> None:
@@ -145,33 +153,21 @@ def test_claim_pack_contains_evidence_and_records_the_zip_checksum_in_audit(clie
     login(client, "supervisor")
     assert (
         client.post(
-            f"/api/v1/lots/{lot_id}/decision", json={"decision": "REJECT", "reason": "bad delivery"}
-        ).status_code
-        == 200
-    )
-    login(client, "merchandiser")
-    assert client.get(f"/api/v1/lots/{lot_id}/claim-pack.zip").status_code == 409
-    login(client, "supervisor")
-    assert (
-        client.post(
             f"/api/v1/inspections/{insp_id}/decision", json={"final_verdict": "REJECT", "reason": "bad roll"}
         ).status_code
         == 200
     )
-    for decision in ("ACCEPT", "INSPECT_ALL"):
-        assert (
-            client.post(
-                f"/api/v1/lots/{lot_id}/decision", json={"decision": decision, "reason": "delivery review"}
-            ).status_code
-            == 200
-        )
-        login(client, "merchandiser")
-        assert client.get(f"/api/v1/lots/{lot_id}/claim-pack.zip").status_code == 409
-        login(client, "supervisor")
+    login(client, "supervisor")
     decided = client.post(
         f"/api/v1/lots/{lot_id}/decision", json={"decision": "ACCEPT_WITH_REJECTS", "reason": "exclude bad roll"}
     )
-    assert decided.json()["claim_eligible"] is True
+    assert decided.status_code == 200 and decided.json()["claim_eligible"] is True
+    assert (
+        client.post(
+            f"/api/v1/lots/{lot_id}/decision", json={"decision": "REJECT", "reason": "changed mind"}
+        ).status_code
+        == 409
+    )
 
     login(client, "store")
     assert client.get(f"/api/v1/lots/{lot_id}/claim-pack.zip").status_code == 403

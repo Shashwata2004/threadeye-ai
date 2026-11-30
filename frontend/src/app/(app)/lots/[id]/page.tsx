@@ -26,11 +26,17 @@ function AddRollVideo({lotId, onSaved}: {lotId: string; onSaved: () => void}) {
   const [error, setError] = useState("");
   const [savedCode, setSavedCode] = useState("");
   const [fileKey, setFileKey] = useState(0);
+  const hasCalibration = preview?.declared_length_yd != null && preview?.declared_width_in != null;
 
   async function upload(file: File) {
     setPreview(null);
     setSavedCode("");
     setError("");
+    if (file.name.toLowerCase() === "inspection-playback.mp4") {
+      setError(bi("Choose the original camera video (roll_video.mp4).",
+        "মূল ক্যামেরার ভিডিও (roll_video.mp4) সিলেক্ট করুন।"));
+      return;
+    }
     if (file.size > 100 * 1024 * 1024) {
       setError(bi("Choose an MP4 of 100 MB or less.", "১০০ এমবির মধ্যে একটি MP4 বাছুন।"));
       return;
@@ -44,8 +50,8 @@ function AddRollVideo({lotId, onSaved}: {lotId: string; onSaved: () => void}) {
       const video: components["schemas"]["RollVideoPreview"] = await response.json();
       setDetails({
         mill_roll_no: video.mill_roll_no ?? "",
-        declared_length_yd: "",
-        declared_width_in: "",
+        declared_length_yd: video.declared_length_yd?.toString() ?? "",
+        declared_width_in: video.declared_width_in?.toString() ?? "",
         dye_lot: video.dye_lot ?? "",
       });
       setSimulated(video.simulated);
@@ -100,7 +106,10 @@ function AddRollVideo({lotId, onSaved}: {lotId: string; onSaved: () => void}) {
     </p>}
     {preview && <form className="space-y-3" onSubmit={save}>
       <p className="text-sm">{preview.width_px} × {preview.height_px} px · {preview.seconds.toFixed(1)} {bi("seconds", "সেকেন্ড")}</p>
-      <p className="text-sm text-slate-500">{bi(
+      <p className="text-sm text-slate-500">{hasCalibration ? bi(
+        "Using the registered camera calibration and roll dimensions.",
+        "মূল ভিডিওর জন্য সংরক্ষিত ক্যামেরার ক্যালিব্রেশন ও রোলের মাপ ব্যবহার করা হবে।",
+      ) : bi(
         "Enter the roll's physical length and width manually. Defect positions assume the fabric fills the frame width and moves at a steady speed.",
         "রোলের আসল দৈর্ঘ্য ও প্রস্থ হাতে লিখুন। ত্রুটির অবস্থান ধরার সময় কাপড় পুরো ফ্রেমের প্রস্থ জুড়ে সমান গতিতে চলছে বলে ধরে নেওয়া হয়।",
       )}</p>
@@ -114,7 +123,7 @@ function AddRollVideo({lotId, onSaved}: {lotId: string; onSaved: () => void}) {
           const dimension = field === "declared_length_yd" || field === "declared_width_in";
           return <label key={field} className="space-y-1 text-sm">
             <span>{label}</span>
-            <input className={inputClass} value={details[field]} disabled={busy}
+            <input className={inputClass} value={details[field]} disabled={busy} readOnly={dimension && hasCalibration}
               type={dimension ? "number" : "text"} required={dimension} step={dimension ? "any" : undefined}
               min={dimension ? 0.0001 : undefined} max={field === "declared_length_yd" ? 2000 : dimension ? 200 : undefined}
               maxLength={dimension ? undefined : 64}
@@ -124,7 +133,7 @@ function AddRollVideo({lotId, onSaved}: {lotId: string; onSaved: () => void}) {
         })}
       </div>
       <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={simulated} disabled={busy} onChange={event => setSimulated(event.target.checked)}/>
+        <input type="checkbox" checked={simulated} disabled={busy || hasCalibration} onChange={event => setSimulated(event.target.checked)}/>
         {bi("This is simulated footage", "এটি সিমুলেটেড ভিডিও")}
       </label>
       <Button type="submit" disabled={busy}>{bi("Save roll and video", "রোল ও ভিডিও সংরক্ষণ করুন")}</Button>
@@ -355,11 +364,12 @@ function LotVerdictCard({ lotId, canDecide, canClaim }: { lotId: string; canDeci
             {d.decided_at && `, ${format.dateTime(new Date(d.decided_at), { dateStyle: "medium", timeStyle: "short" })}`}
             {d.lot_verdict && ` · ${t("decidedOn", { verdict: t(`status.${d.lot_verdict}`) })}`}
             {d.reason && <span className="block text-(--te-ink-soft)">“{d.reason}”</span>}
+            <span className="block text-(--te-ink-soft)">{t("decisionFinal")}</span>
           </p>
         ) : (
           <p className="text-sm text-(--te-ink-soft)">{v.status === "PENDING_SAMPLE" ? t("waitSample") : t("noDecision")}</p>
         )}
-        {canDecide && v.status !== "PENDING_SAMPLE" && (
+        {canDecide && !d && v.status !== "PENDING_SAMPLE" && (
           <div className="mt-2 flex flex-wrap items-end gap-2">
             <select
               value={decision}

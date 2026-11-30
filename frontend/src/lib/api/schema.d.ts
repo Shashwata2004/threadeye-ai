@@ -845,7 +845,7 @@ export interface paths {
         put?: never;
         /**
          * Decide Lot
-         * @description The supervisor's decision on the delivery (409 until the sample is inspected); audited.
+         * @description Record the supervisor's one-time, immutable delivery decision; audited.
          */
         post: operations["decide_lot_api_v1_lots__lot_id__decision_post"];
         delete?: never;

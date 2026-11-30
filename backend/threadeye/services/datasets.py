@@ -14,6 +14,7 @@ import os
 import re
 import tempfile
 import uuid
+from contextlib import nullcontext
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -164,7 +165,7 @@ def _cache_shared_track(directory: Path) -> None:
                 raise
 
 
-def cache_shared_video(info: DatasetInfo) -> None:
+def cache_shared_video(info: DatasetInfo, *, db: Session | None = None) -> None:
     """Materialize a verified copy for code paths that decode from a local file."""
     target = info.path / "roll_video.mp4"
     if target.is_file() or not info.shared_video_bytes:
@@ -173,8 +174,10 @@ def cache_shared_video(info: DatasetInfo) -> None:
     with tempfile.NamedTemporaryFile(dir=info.path, delete=False) as stream:
         temp = Path(stream.name)
         try:
-            with get_sessionmaker()() as db:
-                for part in storage.iter_video_parts(db, info.id, info.shared_video_bytes):
+            # A starting inspection already has a connection and holds its row lock.
+            # Checking out another connection here can exhaust the small cloud pool.
+            with nullcontext(db) if db is not None else get_sessionmaker()() as session:
+                for part in storage.iter_video_parts(session, info.id, info.shared_video_bytes):
                     stream.write(part)
                     digest.update(part)
             if stream.tell() != info.shared_video_bytes or digest.hexdigest() != info.shared_video_sha256:
@@ -195,8 +198,8 @@ def track_source(info: DatasetInfo) -> TrackFrameSource:
     return _source(str(info.path), (info.path / "frames.csv").stat().st_mtime)
 
 
-def video_source(info: DatasetInfo) -> VideoFileSource:
+def video_source(info: DatasetInfo, *, db: Session | None = None) -> VideoFileSource:
     """A roll whose frames are decoded here (for detectors that look at the image). One per runner:
     it reads the video sequentially and keeps its position."""
-    cache_shared_video(info)
+    cache_shared_video(info, db=db)
     return VideoFileSource(info.path)

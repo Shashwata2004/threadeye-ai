@@ -310,14 +310,21 @@ export default function LiveInspectionPage() {
     // video plays with its defect boxes from the first frame.
     const until = Math.min(from + Math.max(aheadFrames(), Math.round(START_AHEAD_S * track.fps)), track.frame_count - 1);
     const sent = performance.now();
-    const { data, error: err, response } = await api.POST("/api/v1/inspections/{inspection_id}/advance", {
+    const result = await api.POST("/api/v1/inspections/{inspection_id}/advance", {
       params: { path: { inspection_id: id } },
       body: { until_frame: until, after_seq: lastSeqRef.current, captures: [], start_key: idempotencyKey(), takeover },
+    }).catch(() => null).finally(() => {
+      latencyRef.current = (performance.now() - sent) / 1000;
+      startingRef.current = false;
+      setStarting(false);
+      setBusy(false);
     });
-    latencyRef.current = (performance.now() - sent) / 1000;
-    startingRef.current = false;
-    setStarting(false);
-    setBusy(false);
+    if (!result) {
+      setError(t("inspect.abortNetworkError"));
+      void refetchInsp();
+      return;
+    }
+    const { data, error: err, response } = result;
     if (!data) {
       setError(errorDetail(err, response.status));
       void refetchInsp();

@@ -142,7 +142,7 @@ def build_runner(db: Session, insp: Inspection) -> Runner:
     )
     # A detector that looks at the picture gets the roll video decoded here; the simulated one only
     # needs the positions (its answers come from the answer key).
-    source = datasets.video_source(info) if snap["info"].get("requires_image") else datasets.track_source(info)
+    source = datasets.video_source(info, db=db) if snap["info"].get("requires_image") else datasets.track_source(info)
     profile = RuleProfile(**profile_row.rules)
     try:
         runner = Runner(
@@ -249,14 +249,18 @@ def _sha256(path: Path) -> str:
 
 
 def model_outdated(insp: Inspection) -> bool:
-    """An open inspection pinned to a trained model that is no longer the installed one: it cannot go on
-    (build_runner refuses it), only be aborted and the roll inspected again on the new model."""
+    """Check whether an open inspection's pinned model can still be loaded."""
     snap = insp.provider_snapshot or {}
     if insp.status not in OPEN or snap.get("provider_id") != "local_model":
         return False
+    config = snap.get("config") or {}
     try:
-        return bool(_local_model_config()["sha256"] != (snap.get("config") or {}).get("sha256"))
-    except InspectionError:
+        if config.get("model_path"):
+            model = Path(config["model_path"])
+            card = Path(config.get("info_path") or model.with_name("model_info.json"))
+            return not card.is_file() or _sha256(model) != config.get("sha256")
+        return bool(_local_model_config()["sha256"] != config.get("sha256"))
+    except (InspectionError, OSError):
         return True
 
 
@@ -382,10 +386,16 @@ def create(
     if lot.status == "archived":
         raise InspectionError(409, "this sample delivery is archived; register a new delivery")
     assigned = None
-    is_upload = db.get(Setting, datasets.upload_registry_key(roll.id)) is not None
-    if is_upload:
+    registered_upload = db.get(Setting, datasets.upload_registry_key(roll.id))
+    is_upload = registered_upload is not None
+    if registered_upload is not None:
+        # New inspections use the current assignment. Existing inspections keep their own dataset ID.
+        value = registered_upload.value
+        assigned_id = value.get("dataset", datasets.upload_dataset_id(roll.id)) if isinstance(value, dict) else ""
         try:
-            assigned = datasets.get_dataset(datasets.upload_dataset_id(roll.id))
+            if not isinstance(assigned_id, str) or not assigned_id.startswith("upload-"):
+                raise datasets.DatasetNotFound(str(assigned_id))
+            assigned = datasets.get_dataset(assigned_id)
         except datasets.DatasetNotFound as exc:
             raise InspectionError(
                 422,

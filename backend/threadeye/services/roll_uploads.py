@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 
-from threadeye.datasets.contracts import FRAMES_COLUMNS, GT_COLUMNS, NUISANCE_COLUMNS
+from threadeye.datasets.contracts import FRAMES_COLUMNS, GT_COLUMNS, NUISANCE_COLUMNS, validate_dataset
 from threadeye.services import datasets
 
 MAX_UPLOAD_BYTES = 100 * 1024 * 1024
@@ -31,6 +31,30 @@ class VideoInfo:
     frames: int
     tags: dict[str, str]
     demo: datasets.DatasetInfo | None = None
+    calibrated_source: datasets.DatasetInfo | None = None
+
+
+def calibration_sources() -> Path:
+    """Operator-installed source bundles beside the local upload cache."""
+    return datasets.upload_root().parent / "roll-video-sources"
+
+
+def _calibrated_source(path: Path) -> datasets.DatasetInfo | None:
+    size = path.stat().st_size
+    candidates = []
+    for source in datasets.list_datasets(calibration_sources()):
+        original = source.path / "roll_video.mp4"
+        if original.is_file() and original.stat().st_size == size:
+            candidates.append((source, original))
+    if not candidates:
+        return None
+    with path.open("rb") as video:
+        fingerprint = hashlib.file_digest(video, "sha256").digest()
+    for source, original in candidates:
+        with original.open("rb") as video:
+            if hashlib.file_digest(video, "sha256").digest() == fingerprint:
+                return source
+    return None
 
 
 def _bundled_demo(path: Path) -> datasets.DatasetInfo | None:
@@ -94,11 +118,15 @@ def probe(path: Path) -> VideoInfo:
 
     tags = {str(k).lower(): str(v) for stream in data["streams"] for k, v in stream.get("tags", {}).items()}
     tags.update({str(k).lower(): str(v) for k, v in data["format"].get("tags", {}).items()})
-    demo = _bundled_demo(path)
-    return VideoInfo(seconds, width, height, fps, frames, tags, demo)
+    if tags.get("threadeye_media_role", "").lower() == "inspection_playback":
+        raise VideoUploadError("This file is a viewer playback export. Upload the original camera video.")
+    return VideoInfo(seconds, width, height, fps, frames, tags, _bundled_demo(path), _calibrated_source(path))
 
 
 def write_track(folder: Path, info: VideoInfo, length_yd: float, width_in: float, simulated: bool) -> None:
+    if info.calibrated_source:
+        _write_calibrated_track(folder, info, info.calibrated_source, length_yd, width_in, simulated)
+        return
     width_cm = width_in * 2.54
     px_per_cm = info.width_px / width_cm
     px_per_yard = px_per_cm * 91.44
@@ -130,6 +158,40 @@ def write_track(folder: Path, info: VideoInfo, length_yd: float, width_in: float
         for frame in range(info.frames):
             top = travel * frame / (info.frames - 1)
             writer.writerow((frame, frame / info.fps, top * px_per_yard, top, top + view_yd, speed, "running", 0, 0))
+    _write_empty_labels(folder)
+
+
+def _write_calibrated_track(
+    folder: Path, info: VideoInfo, source: datasets.DatasetInfo, length_yd: float, width_in: float, simulated: bool
+) -> None:
+    if (length_yd, width_in) != (source.roll_length_yd, source.fabric_width_in) or simulated != source.is_simulated:
+        raise VideoUploadError("Use the dimensions and camera source from the registered video calibration.")
+    _, parsed = validate_dataset(source.path)
+    if (
+        parsed is None
+        or parsed.meta.frames != info.frames
+        or not math.isclose(parsed.meta.fps, info.fps, abs_tol=0.001)
+    ):
+        raise VideoUploadError("The registered camera frame calibration does not match this video.")
+    view = parsed.meta.view_region
+    if view.x + view.w > info.width_px or view.y + view.h > info.height_px:
+        raise VideoUploadError("The registered camera view is outside this video.")
+    meta = parsed.meta.model_dump(mode="json")
+    meta.update(
+        simulated=source.is_simulated,
+        source="uploaded_calibrated_recording",
+        video="roll_video.mp4",
+        frame_size=[info.width_px, info.height_px],
+        note="Uploaded recording using the registered camera frame positions and calibration.",
+        defect_count=0,
+        nuisance_count=0,
+        classes=[],
+        expected_score={"total_points": 0, "points_per_100_sq_yd": 0, "threshold": 40, "verdict": "PASS"},
+    )
+    meta.pop("shared_video_bytes", None)
+    meta.pop("shared_video_sha256", None)
+    (folder / "roll_meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    shutil.copyfile(source.path / "frames.csv", folder / "frames.csv")
     _write_empty_labels(folder)
 
 

@@ -332,7 +332,7 @@ def decide_lot(
     actor: User = Depends(require(Perm.VERDICT_DECIDE)),
     db: Session = Depends(get_db),
 ) -> LotVerdictOut:
-    """The supervisor's decision on the delivery (409 until the sample is inspected); audited."""
+    """Record the supervisor's one-time, immutable delivery decision; audited."""
     lot = _get_lot(db, lot_id, lock=True)
     try:
         summary = svc.decide_lot(db, lot, body.decision, body.reason, actor, ip=client_ip(request))
@@ -405,16 +405,22 @@ async def upload_roll_video(
             raise HTTPException(422, str(exc)) from exc
         target = stage / upload_id.hex
         folder.rename(target)
+    calibrated = info.calibrated_source
+    simulated = (
+        calibrated.is_simulated
+        if calibrated
+        else bool(info.demo) or info.tags.get("simulated", "").lower() in {"1", "true", "yes"}
+    )
     return RollVideoPreview(
         upload_id=upload_id,
         seconds=info.seconds,
         width_px=info.width_px,
         height_px=info.height_px,
         mill_roll_no=info.tags.get("mill_roll_no", "").strip()[:64] or None,
-        declared_length_yd=None,
-        declared_width_in=None,
-        dye_lot=info.tags.get("dye_lot", "").strip()[:64] or ("SIMULATED" if info.demo else None),
-        simulated=bool(info.demo) or info.tags.get("simulated", "").lower() in {"1", "true", "yes"},
+        declared_length_yd=calibrated.roll_length_yd if calibrated else None,
+        declared_width_in=calibrated.fabric_width_in if calibrated else None,
+        dye_lot=info.tags.get("dye_lot", "").strip()[:64] or ("SIMULATED" if simulated else None),
+        simulated=simulated,
     )
 
 

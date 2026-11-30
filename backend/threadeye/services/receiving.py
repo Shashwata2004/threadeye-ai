@@ -330,7 +330,9 @@ def lot_summary(db: Session, lot: Lot) -> LotSummary:
 
 def decide_lot(db: Session, lot: Lot, decision: str, reason: str, actor: User, *, ip: str | None = None) -> LotSummary:
     """The supervisor's decision on the delivery. Not before the sample is inspected; the verdict it was taken
-    on is kept with it."""
+    on is kept with it. Once recorded, the delivery decision is immutable."""
+    if lot.decision is not None:
+        raise ReceivingError(409, "a decision has already been recorded for this delivery and cannot be changed")
     if decision not in LOT_DECISIONS:
         raise ReceivingError(422, f"unknown lot decision {decision!r}")
     summary = lot_summary(db, lot)
