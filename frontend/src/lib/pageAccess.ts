@@ -7,7 +7,7 @@ export interface PageAccess {
 
 /** UI access only: the API remains the authority for every read and write. */
 export function pageAccess(pathname: string): PageAccess | null {
-  if (pathname === "/") return {key: "dashboard", permissions: ["dashboard.read", "dashboard.own_shift"]};
+  if (pathname === "/dashboard") return {key: "dashboard", permissions: ["dashboard.read", "dashboard.own_shift"]};
   if (/^\/inspections\/[^/]+\/cutting(?:\/|$)/.test(pathname)) return {key: "cutting", permissions: ["cutting.read"]};
   const rules: [string, string, string[]][] = [
     ["/cutting", "cutting", ["cutting.read"]],
@@ -30,7 +30,7 @@ export function canOpenPage(me: Me | null | undefined, pathname: string): boolea
 }
 
 export function permittedLanding(me: Me | null | undefined, current: string): {href: string; key: string} {
-  const choices = [{href: "/", key: "dashboard"}, {href: "/lots", key: "lots"},
+  const choices = [{href: "/dashboard", key: "dashboard"}, {href: "/lots", key: "lots"},
     {href: "/inspect", key: "inspect"}, {href: "/verification", key: "verification"}];
   return choices.find(item => item.href !== current && canOpenPage(me, item.href)) ?? {href: "/about", key: "about"};
 }

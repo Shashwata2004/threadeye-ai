@@ -31,7 +31,7 @@ export default function LoginPage() {
       if (data) {
         setLocaleCookie(data.locale);
         queryClient.setQueryData(["me"], data);
-        router.replace("/");
+        router.replace("/dashboard");
         router.refresh();
         return;
       }

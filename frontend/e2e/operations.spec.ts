@@ -92,7 +92,7 @@ for (const locale of ["en", "bn"] as const) test(`operations persist (${locale})
   expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
   await page.screenshot({path: `test-results/cutting-${locale}.png`, fullPage: true});
   await login(page.request, "management");
-  await page.goto("/");
+  await page.goto("/dashboard");
   await expect(page.getByTestId("kpi-tiles")).toBeVisible();
   await expect(page.getByTestId("verification-status")).toBeVisible();
 });
