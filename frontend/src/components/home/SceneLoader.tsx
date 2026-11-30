@@ -1,32 +1,54 @@
 "use client";
 
-import dynamic from "next/dynamic";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import styles from "./home.module.css";
 
-type SceneStatus = "loading" | "ready" | "unavailable";
+type InspectionCanvas = typeof import("./TextileInspectionScene").default;
+type SceneModule = Promise<InspectionCanvas | null>;
+type SceneStatus = "loading" | "ready" | "unavailable" | "context-lost";
 
-const InspectionCanvas = dynamic(() => import("./TextileInspectionScene").catch(() => ({
-  default: function UnavailableScene({ onStatus }: { onStatus: (status: SceneStatus) => void }) {
-    useEffect(() => { onStatus("unavailable"); }, [onStatus]);
-    return null;
-  },
-})), { ssr: false });
+let sceneModule: SceneModule | undefined;
 
-const motionQuery = "(prefers-reduced-motion: reduce)";
-function subscribeMotion(callback: () => void) {
-  const query = window.matchMedia(motionQuery);
-  query.addEventListener("change", callback);
-  return () => query.removeEventListener("change", callback);
+function loadScene(): SceneModule {
+  return sceneModule ??= (async () => {
+    performance.mark("threadeye:scene-import-start");
+    try {
+      const { default: Canvas } = await import("./TextileInspectionScene");
+      performance.mark("threadeye:scene-import-end");
+      return Canvas;
+    } catch {
+      // A later navigation may try again if the browser could not fetch the chunk.
+      sceneModule = undefined;
+      return null;
+    }
+  })();
 }
 
-function AnimatedLayer({ pauseLabel, resumeLabel }: { pauseLabel: string; resumeLabel: string }) {
+function AnimatedLayer({ module, pauseLabel, resumeLabel }: {
+  module: SceneModule;
+  pauseLabel: string;
+  resumeLabel: string;
+}) {
+  const [Canvas, setCanvas] = useState<InspectionCanvas | null>(null);
   const [status, setStatus] = useState<SceneStatus>("loading");
   const [paused, setPaused] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void module.then(Component => {
+      if (!active) return;
+      if (Component) setCanvas(() => Component);
+      else setStatus("unavailable");
+    });
+    return () => { active = false; };
+  }, [module]);
+
   return (
     <>
       <div className={styles.sceneLayer} data-scene-layer={status}>
-        {status !== "unavailable" && <InspectionCanvas paused={paused} onStatus={setStatus} />}
+        {Canvas && (status === "loading" || status === "ready") && (
+          <Canvas paused={paused} onStatus={setStatus} />
+        )}
       </div>
       {status === "ready" && (
         <button
@@ -45,31 +67,55 @@ function AnimatedLayer({ pauseLabel, resumeLabel }: { pauseLabel: string; resume
   );
 }
 
-export function SceneLoader({ caption, pauseLabel, resumeLabel, children }: {
+export function SceneLoader({ caption, description, pauseLabel, resumeLabel }: {
   caption: string;
+  description: string;
   pauseLabel: string;
   resumeLabel: string;
-  children: ReactNode;
 }) {
   const figure = useRef<HTMLElement>(null);
-  const [entered, setEntered] = useState(false);
-  const reducedMotion = useSyncExternalStore(subscribeMotion, () => window.matchMedia(motionQuery).matches, () => true);
+  const [module, setModule] = useState<SceneModule | null>(null);
 
   useEffect(() => {
-    if (!figure.current) return;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) return;
-      setEntered(true);
-      observer.disconnect();
-    });
-    observer.observe(figure.current);
-    return () => observer.disconnect();
+    const element = figure.current;
+    if (!element) return;
+    performance.mark("threadeye:hero-hydrated");
+
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let observer: IntersectionObserver | undefined;
+    const start = () => {
+      observer?.disconnect();
+      if (!motion.matches) setModule(loadScene());
+    };
+    const prepare = () => {
+      observer?.disconnect();
+      if (motion.matches) {
+        setModule(null);
+        return;
+      }
+      const { top, bottom } = element.getBoundingClientRect();
+      if (top < window.innerHeight && bottom > 0) {
+        start();
+        return;
+      }
+      observer = new IntersectionObserver(([entry]) => {
+        if (entry.isIntersecting) start();
+      });
+      observer.observe(element);
+    };
+
+    prepare();
+    motion.addEventListener("change", prepare);
+    return () => {
+      observer?.disconnect();
+      motion.removeEventListener("change", prepare);
+    };
   }, []);
 
   return (
     <figure className={styles.scene} ref={figure}>
-      {children}
-      {entered && !reducedMotion && <AnimatedLayer pauseLabel={pauseLabel} resumeLabel={resumeLabel} />}
+      <div className={styles.scenePoster} data-scene-poster role="img" aria-label={description} />
+      {module && <AnimatedLayer module={module} pauseLabel={pauseLabel} resumeLabel={resumeLabel} />}
       <figcaption>{caption}</figcaption>
     </figure>
   );

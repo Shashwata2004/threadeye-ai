@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useEffectEvent, useRef } from "react";
+import { flushSync } from "react-dom";
 import * as THREE from "three";
 import { useTheme } from "@/components/ThemeToggle";
 import { buildScene } from "./scene/buildScene";
 import styles from "./home.module.css";
 
-type SceneStatus = "loading" | "ready" | "unavailable";
+type SceneStatus = "ready" | "unavailable" | "context-lost";
 
 export default function TextileInspectionScene({ paused, onStatus }: {
   paused: boolean;
@@ -32,6 +33,7 @@ export default function TextileInspectionScene({ paused, onStatus }: {
     let visibility: IntersectionObserver | undefined;
     let frame: number | undefined;
     let ready = false;
+    let animated = false;
     let visible = false;
     let stopped = false;
     let previous: number | undefined;
@@ -56,14 +58,14 @@ export default function TextileInspectionScene({ paused, onStatus }: {
       controller.current = null;
     }
 
-    function unavailable() {
+    function unavailable(status: "unavailable" | "context-lost" = "unavailable") {
       dispose();
-      updateStatus("unavailable");
+      updateStatus(status);
     }
 
     function onContextLost(event: Event) {
       event.preventDefault();
-      unavailable();
+      unavailable("context-lost");
     }
 
     function draw() {
@@ -71,9 +73,12 @@ export default function TextileInspectionScene({ paused, onStatus }: {
       try {
         model.animate(elapsed);
         renderer.render(model.scene, model.camera);
-        if (!ready && renderer.info.render.calls > 0) {
+        if (!ready && renderer.info.render.calls > 0 && !renderer.getContext().isContextLost()) {
           ready = true;
-          updateStatus("ready");
+          performance.mark("threadeye:scene-first-frame");
+          // Reveal within the same animation frame as the first draw with real scene pixels.
+          flushSync(() => updateStatus("ready"));
+          performance.mark("threadeye:scene-revealed");
         }
       } catch {
         unavailable();
@@ -90,6 +95,10 @@ export default function TextileInspectionScene({ paused, onStatus }: {
       if (previous !== undefined) elapsed += (now - previous) / 1000;
       previous = now;
       draw();
+      if (ready && !stopped && elapsed > 0 && !animated) {
+        animated = true;
+        performance.mark("threadeye:scene-animating");
+      }
       if (playing()) frame = window.requestAnimationFrame(tick);
     }
 
@@ -99,7 +108,7 @@ export default function TextileInspectionScene({ paused, onStatus }: {
       if (!playing()) {
         stopFrame();
         // Repaint paused frames when the user changes the theme or window size.
-        if (visible && !document.hidden) draw();
+        if (ready && visible && !document.hidden) draw();
       } else if (frame === undefined) {
         frame = window.requestAnimationFrame(tick);
       }
@@ -107,13 +116,14 @@ export default function TextileInspectionScene({ paused, onStatus }: {
 
     function fit() {
       if (!renderer || !model || !holder || stopped) return;
-      const { width, height } = holder.getBoundingClientRect();
+      const { top, bottom, width, height } = holder.getBoundingClientRect();
       if (width <= 0 || height <= 0) return;
       const mobile = window.matchMedia("(max-width: 767px), (pointer: coarse)").matches;
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1 : 1.5));
-      renderer.setSize(Math.round(width), Math.round(height), false);
+      renderer.setDrawingBufferSize(Math.round(width), Math.round(height),
+        Math.min(window.devicePixelRatio || 1, mobile ? 1 : 1.5));
       model.camera.aspect = width / height;
       model.camera.updateProjectionMatrix();
+      if (!visibility) visible = top < window.innerHeight && bottom > 0;
       refresh();
     }
 
@@ -133,8 +143,10 @@ export default function TextileInspectionScene({ paused, onStatus }: {
       renderer.shadowMap.type = THREE.PCFShadowMap;
       renderer.shadowMap.autoUpdate = false;
       renderer.shadowMap.needsUpdate = true;
+      performance.mark("threadeye:scene-renderer-ready");
 
       model = buildScene(renderer);
+      performance.mark("threadeye:scene-resources-ready");
       controller.current = { refresh };
       fit();
       canvas.addEventListener("webglcontextlost", onContextLost);

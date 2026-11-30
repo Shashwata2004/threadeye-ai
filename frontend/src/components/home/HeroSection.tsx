@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { SceneLoader } from "./SceneLoader";
-import { ScenePlaceholder } from "./ScenePlaceholder";
 import styles from "./home.module.css";
 
 const capabilities = [
@@ -37,9 +36,12 @@ export async function HeroSection() {
           ))}
         </ul>
       </div>
-      <SceneLoader caption={t("sceneCaption")} pauseLabel={t("scenePause")} resumeLabel={t("sceneResume")}>
-        <ScenePlaceholder description={t("sceneDescription")} />
-      </SceneLoader>
+      <SceneLoader
+        caption={t("sceneCaption")}
+        description={t("sceneDescription")}
+        pauseLabel={t("scenePause")}
+        resumeLabel={t("sceneResume")}
+      />
     </section>
   );
 }

@@ -239,7 +239,6 @@
   box-shadow: 0 .2rem .7rem var(--home-shadow);
 }
 
-.sceneArt { display: block; width: 100%; height: 100%; color: var(--home-ink); }
 .scene figcaption {
   position: absolute;
   inset-inline-end: .6rem;
@@ -358,10 +357,19 @@
 }
 
 .sceneLayer,
-.sceneCanvas {
+.sceneCanvas,
+.scenePoster {
   position: absolute;
   inset: 0;
   pointer-events: none;
+}
+
+.scenePoster {
+  background: url("./assets/home-inspection-light.webp") center / 100% 100% no-repeat;
+}
+
+.home[data-theme="dark"] .scenePoster {
+  background-image: url("./assets/home-inspection-dark.webp");
 }
 
 .sceneLayer { visibility: hidden; }

@@ -17,6 +17,49 @@ async function readFrame(canvas: Locator) {
   });
 }
 
+test("a delayed 3D module shows the matching poster while homepage links work", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "NEXT_LOCALE", value: "en", url: baseURL! }]);
+  let release = () => {};
+  const loadGate = new Promise<void>(resolve => { release = resolve; });
+  await page.route(/\/_next\/static\/chunks\/.*\.js$/, async route => {
+    const response = await route.fetch();
+    if ((await response.text()).includes("threadeye:scene-renderer-ready")) await loadGate;
+    await route.fulfill({ response });
+  });
+  await page.route("**/health", route => route.fulfill({ json: { status: "ok", db: "ok", simulated_mode: true } }));
+  try {
+    await page.goto("/", { waitUntil: "commit" });
+    const poster = page.getByRole("img", { name: /overhead camera/i });
+    await expect(poster).toHaveCSS("background-image", /home-inspection-light\..*webp/);
+    const decoded = await poster.evaluate(async node => {
+      const url = getComputedStyle(node).backgroundImage.match(/url\("(.*)"\)/)?.[1];
+      if (!url) return 0;
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      return image.naturalWidth;
+    });
+    expect(decoded).toBeGreaterThan(0);
+    await expect(page.locator("figure svg[role=img]")).toHaveCount(0);
+    await expect(page.locator('[data-scene-layer="loading"]')).toHaveCount(1);
+    await expect(page.locator('[data-scene-layer="loading"]')).toBeHidden();
+    await expect(page.locator('[data-scene-layer="ready"]')).toHaveCount(0);
+
+    await page.getByRole("link", { name: "Explore Workflow" }).click();
+    await expect(page).toHaveURL("/#workflow");
+    await page.getByRole("link", { name: "Log in", exact: true }).click();
+    await expect(page).toHaveURL("/login");
+    release();
+    await page.goto("/");
+    await expect(page.locator('[data-scene-layer="ready"] canvas')).toBeVisible();
+    const milestones = await page.evaluate(() => performance.getEntriesByType("mark").map(mark => mark.name));
+    expect(milestones.indexOf("threadeye:scene-first-frame")).toBeGreaterThan(-1);
+    expect(milestones.indexOf("threadeye:scene-revealed")).toBeGreaterThan(milestones.indexOf("threadeye:scene-first-frame"));
+  } finally {
+    release();
+  }
+});
+
 test("3D renders visible pixels, animates, pauses, resumes and cleans up on remount", async ({ page, context, baseURL }) => {
   // Keep the GPU framebuffer readable between rAF callbacks for pixel assertions.
   await page.addInitScript(() => {
@@ -56,6 +99,29 @@ test("3D renders visible pixels, animates, pauses, resumes and cleans up on remo
   await expect.poll(() => readFrame(canvas)).not.toEqual(darkFrame);
   expect(apiRequests).toEqual([]);
 
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  const hiddenFrame = await readFrame(canvas);
+  await page.waitForTimeout(220);
+  expect(await readFrame(canvas)).toEqual(hiddenFrame);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: false });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect.poll(() => readFrame(canvas)).not.toEqual(hiddenFrame);
+
+  await page.setViewportSize({ width: 1440, height: 420 });
+  await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
+  await expect.poll(() => canvas.evaluate(node => node.getBoundingClientRect().bottom)).toBeLessThan(0);
+  await page.waitForTimeout(150);
+  const offscreenFrame = await readFrame(canvas);
+  await page.waitForTimeout(220);
+  expect(await readFrame(canvas)).toEqual(offscreenFrame);
+  await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+  await expect.poll(() => readFrame(canvas)).not.toEqual(offscreenFrame);
+
   const original = await canvas.elementHandle();
   await page.unroute(/\/(?:api\/|health(?:[?#]|$))/);
   await page.route("**/health", route => route.fulfill({ json: { status: "ok", db: "ok", simulated_mode: true } }));
@@ -75,7 +141,7 @@ test("reduced motion keeps the localized illustration and responds to preference
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
   await expect(page.locator("figcaption")).toHaveText("কাপড় পরীক্ষার নমুনা কার্যপ্রবাহ");
-  await expect(page.locator("figure svg[role=img]")).toBeVisible();
+  await expect(page.locator("[data-scene-poster]")).toBeVisible();
   await expect(page.locator("figure canvas")).toHaveCount(0);
 
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -117,7 +183,7 @@ test("losing the WebGL context returns to the illustration", async ({ page }) =>
     return Boolean(loseContext);
   });
   expect(causedLoss).toBe(true);
-  await expect(page.locator('[data-scene-layer="unavailable"]')).toHaveCount(1);
+  await expect(page.locator('[data-scene-layer="context-lost"]')).toHaveCount(1);
   await expect(page.locator("figure canvas")).toHaveCount(0);
-  await expect(page.locator("figure svg[role=img]")).toBeVisible();
+  await expect(page.locator("[data-scene-poster]")).toBeVisible();
 });
