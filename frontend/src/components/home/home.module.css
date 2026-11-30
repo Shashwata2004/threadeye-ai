@@ -356,3 +356,34 @@
   .capabilities li { flex-direction: column; }
   .features ul { grid-template-columns: minmax(0, 1fr); }
 }
+
+.sceneLayer,
+.sceneCanvas {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.sceneLayer { visibility: hidden; }
+.sceneLayer[data-scene-layer="ready"] { visibility: visible; }
+.sceneCanvas canvas { display: block; width: 100%; height: 100%; }
+
+.sceneToggle {
+  position: absolute;
+  inset-inline-start: .6rem;
+  inset-block-end: .6rem;
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  min-height: 2.75rem;
+  border: 1px solid var(--home-line);
+  border-radius: .45rem;
+  padding-inline: .62rem;
+  background: var(--home-paper);
+  color: var(--home-ink);
+  font-size: .8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sceneToggle:hover { background: var(--home-ivory); }
