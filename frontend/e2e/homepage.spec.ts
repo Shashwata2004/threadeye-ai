@@ -90,7 +90,7 @@ test("homepage navigation, keyboard focus, theme persistence and responsive layo
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("link", { name: "Explore Workflow" }).click();
   await expect(page).toHaveURL("/#workflow");
-  await expect(page.getByRole("heading", { name: "From receiving to reporting" })).toBeInViewport();
+  await expect(page.getByRole("heading", { name: "How It Works: End-to-End Inspection Workflow" })).toBeInViewport();
   const nav = page.getByRole("navigation", { name: "Homepage navigation" });
   for (const [name, hash] of [["Features", "features"], ["Impact", "impact"], ["Home", "home"]]) {
     await nav.getByRole("link", { name, exact: true }).click();
@@ -104,7 +104,7 @@ test("homepage navigation, keyboard focus, theme persistence and responsive layo
   await page.getByRole("button", { name: "বাংলা" }).click();
   await expect(page.getByRole("link", { name: "কাজের ধাপ দেখুন" })).toBeVisible();
   for (const locale of ["en", "bn"]) {
-    for (const width of [320, 390, 768, 1024, 1440]) {
+    for (const width of [320, 390, 768, 1024, 1440, 1536]) {
       await page.setViewportSize({ width, height: 1000 });
       await context.addCookies([{ name: "NEXT_LOCALE", value: locale, url: baseURL! }]);
       await page.reload();
@@ -114,6 +114,49 @@ test("homepage navigation, keyboard focus, theme persistence and responsive layo
     }
   }
   expect(errors).toEqual([]);
+});
+
+test("workflow arrows follow the reading order and the complete homepage is localized", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "NEXT_LOCALE", value: "en", url: baseURL! }]);
+  await page.goto("/");
+  await expect(page.getByRole("banner")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("ThreadEye AI");
+  const workflow = page.locator("#workflow");
+  const steps = workflow.getByRole("listitem");
+  await expect(steps).toHaveCount(8);
+  for (const [index, name] of ["Receiving", "Roll registration", "QR traceability", "AI-assisted inspection", "Human defect correction", "Four-point scoring", "Supervisor decision", "Reporting and evidence"].entries()) {
+    await expect(steps.nth(index)).toHaveText(`${index + 1}. ${name}`);
+    await expect(steps.nth(index).locator("svg").first()).toHaveAttribute("aria-hidden", "true");
+  }
+
+  for (const [width, columns] of [[320, 2], [390, 2], [768, 4], [1024, 4], [1440, 8], [1536, 8]]) {
+    await page.setViewportSize({ width, height: 1000 });
+    const layout = await steps.evaluateAll(items => items.map(item => ({
+      top: item.getBoundingClientRect().top,
+      arrow: item.querySelectorAll("svg").length === 2 && item.querySelectorAll("svg")[1].getClientRects().length > 0,
+    })));
+    expect(layout.filter(item => item.top === layout[0].top)).toHaveLength(columns);
+    expect(layout.map(item => item.arrow)).toEqual(Array.from({ length: 8 }, (_, index) => columns > 2 && (index + 1) % columns !== 0));
+  }
+
+  const features = page.locator("#features");
+  const impact = page.locator("#impact");
+  const footer = page.getByRole("contentinfo");
+  await expect(features.getByRole("heading", { level: 3 })).toHaveCount(4);
+  await expect(impact.getByRole("listitem")).toHaveCount(3);
+  await expect(footer.getByRole("listitem")).toHaveText(["AI assistance", "Human in the loop", "Traceability", "Quality decisions"]);
+  await expect(footer).toContainText("Smart fabric inspection and quality decision support");
+  await expect(page.locator("#workflow li, #features li, #impact li").locator("a, button, [tabindex]")).toHaveCount(0);
+  await footer.getByRole("link", { name: "ThreadEye AI" }).click();
+  await expect(page).toHaveURL("/#home");
+
+  await page.getByRole("button", { name: "বাংলা" }).click();
+  await expect(workflow.getByRole("heading")).toHaveText("কীভাবে কাজ করে: চালান গ্রহণ থেকে প্রতিবেদন পর্যন্ত");
+  await expect(steps.first()).toHaveText("১. চালান গ্রহণ");
+  await expect(steps.last()).toHaveText("৮. প্রতিবেদন ও প্রমাণ");
+  await expect(features.getByRole("heading", { level: 2 })).toHaveText("প্রধান সুবিধা");
+  await expect(impact.getByRole("heading")).toHaveText("কেন ThreadEye AI?");
+  await expect(footer.getByRole("listitem")).toHaveText(["এআই সহায়তা", "পরিদর্শকের যাচাই", "রোলের তথ্যের যোগসূত্র", "মানসংক্রান্ত সিদ্ধান্ত"]);
 });
 
 test("anonymous requests stay gated and public docs remain open", async ({ request }) => {

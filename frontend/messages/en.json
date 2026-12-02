@@ -38,7 +38,7 @@
       "scanFindings": "Potential defects",
       "scanSupport": "Inspector support"
     },
-    "workflowTitle": "From receiving to reporting",
+    "workflowTitle": "How It Works: End-to-End Inspection Workflow",
     "stepNumber": "{number, number}",
     "receiving": "Receiving",
     "registration": "Roll registration",
@@ -52,11 +52,18 @@
     "inspectionDetail": "Flags possible defects and shows where they appear on the roll.",
     "humanDetail": "Inspectors confirm or correct detections and add missed defects.",
     "scoringDetail": "Applies the buyer’s four-point rules to reviewed defects.",
-    "qrDetail": "Links the roll to its delivery, inspection and quality decision.",
+    "qrDetail": "Links each registered roll to its delivery, inspection, quality decision and evidence.",
     "impactTitle": "Why ThreadEye AI?",
-    "impactConsistency": "A consistent inspection workflow",
-    "impactDecisions": "Quality decisions you can trace",
-    "impactEvidence": "Evidence ready for follow-up"
+    "impactConsistency": "More consistent inspection workflows",
+    "impactDecisions": "Clear, traceable quality decisions",
+    "impactOrganization": "A more efficient, organized inspection process",
+    "footer": {
+      "description": "Smart fabric inspection and quality decision support",
+      "assistance": "AI assistance",
+      "human": "Human in the loop",
+      "traceability": "Traceability",
+      "decision": "Quality decisions"
+    }
   },
   "mode": {
     "simulatedBanner": "SIMULATION MODE: simulated video and detections, not real AI",
