@@ -101,6 +101,7 @@ export default function TextileInspectionScene({ paused, onStatus, onPhase }: {
     function tick(now: number) {
       frame = undefined;
       if (!playing()) return;
+      if (!ready) performance.mark("threadeye:scene-clock-start", { startTime: now });
       if (previous !== undefined) elapsed += (now - previous) / 1000;
       previous = now;
       draw();

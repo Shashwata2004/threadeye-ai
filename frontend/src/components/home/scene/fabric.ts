@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { guide, roll, scanLens } from "./machine";
 import { textileTextures } from "./materials";
 import { fabricSpeed, inspectionCycleSeconds } from "./timeline";
@@ -51,28 +52,28 @@ export function buildFabric(scene: THREE.Scene) {
 
   const textures = textileTextures();
   const textureFrequency = 1.8;
-  for (const texture of [textures.color, textures.bump]) texture.repeat.set(6.4, length * textureFrequency);
+  for (const texture of [textures.color, textures.bump]) texture.repeat.set(5.5, length * textureFrequency);
   const cloth = new THREE.Mesh(ribbon(0, 1, -roll.width / 2, roll.width / 2, 0), new THREE.MeshStandardMaterial({
-    map: textures.color, bumpMap: textures.bump, bumpScale: .018, roughness: .93, side: THREE.DoubleSide,
+    map: textures.color, bumpMap: textures.bump, bumpScale: .012, roughness: .95, side: THREE.DoubleSide,
   }));
   cloth.receiveShadow = true;
   cloth.castShadow = true;
   scene.add(cloth);
 
-  const selvage = new THREE.MeshStandardMaterial({ color: "#7db2a3", roughness: 1, side: THREE.DoubleSide });
+  const selvage = new THREE.MeshStandardMaterial({ color: "#669a8c", roughness: 1, side: THREE.DoubleSide });
   for (const side of [-1, 1]) {
     const edge = side * 1.81;
-    scene.add(new THREE.Mesh(ribbon(0, 1, edge - .009, edge + .009, .003), selvage));
+    scene.add(new THREE.Mesh(ribbon(0, 1, edge - .012, edge + .012, .003), selvage));
   }
 
   const scanColor = new THREE.Color("#48e9d9");
-  const tint = new THREE.MeshBasicMaterial({ color: scanColor, side: THREE.DoubleSide, transparent: true, opacity: .16, depthWrite: false });
+  const tint = new THREE.MeshBasicMaterial({ color: scanColor, side: THREE.DoubleSide, transparent: true, opacity: .09, depthWrite: false });
   const scanSurface = new THREE.Mesh(ribbon(scanStart, scanEnd, -scanHalfWidth, scanHalfWidth, .008, 16), tint);
   scanSurface.renderOrder = 1;
   scene.add(scanSurface);
 
-  const grid = new THREE.LineBasicMaterial({ color: "#59dace", transparent: true, opacity: .39, depthWrite: false });
-  const outline = new THREE.LineBasicMaterial({ color: "#9bfff0", transparent: true, opacity: .92, depthWrite: false });
+  const grid = new THREE.LineBasicMaterial({ color: "#59dace", transparent: true, opacity: .26, depthWrite: false });
+  const outline = new THREE.LineBasicMaterial({ color: "#9bfff0", transparent: true, opacity: .76, depthWrite: false });
   function line(vertices: THREE.Vector3[], material: THREE.LineBasicMaterial) {
     const item = new THREE.Line(new THREE.BufferGeometry().setFromPoints(vertices), material);
     item.renderOrder = 2;
@@ -96,20 +97,20 @@ export function buildFabric(scene: THREE.Scene) {
   for (let i = 0; i < corners.length; i++) {
     const next = (i + 1) % corners.length;
     positions.push(...scanLens, ...corners[i], ...corners[next]);
-    strength.push(.20, .034, .034);
+    strength.push(.24, .036, .036);
   }
   const beamGeometry = new THREE.BufferGeometry();
   beamGeometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   beamGeometry.setAttribute("strength", new THREE.Float32BufferAttribute(strength, 1));
   const beam = new THREE.Mesh(beamGeometry, new THREE.ShaderMaterial({
-    uniforms: { beamColor: { value: scanColor } },
+    uniforms: { beamColor: { value: scanColor }, emphasis: { value: 0 } },
     vertexShader: [
       "attribute float strength;", "varying float intensity;",
       "void main() { intensity = strength; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
     ].join("\n"),
     fragmentShader: [
-      "uniform vec3 beamColor;", "varying float intensity;",
-      "void main() { gl_FragColor = vec4(beamColor, intensity);",
+      "uniform vec3 beamColor;", "uniform float emphasis;", "varying float intensity;",
+      "void main() { gl_FragColor = vec4(beamColor, intensity * (.76 + .61 * emphasis));",
       "#include <colorspace_fragment>", "}",
     ].join("\n"),
     side: THREE.DoubleSide, transparent: true, depthWrite: false,
@@ -118,7 +119,7 @@ export function buildFabric(scene: THREE.Scene) {
   scene.add(beam);
 
   const ray = new THREE.Mesh(new THREE.PlaneGeometry(scanHalfWidth * 2, .025), new THREE.MeshBasicMaterial({
-    color: "#bbfff5", transparent: true, opacity: .85, side: THREE.DoubleSide, depthWrite: false,
+    color: "#bbfff5", transparent: true, opacity: .59, side: THREE.DoubleSide, depthWrite: false,
   }));
   ray.rotation.x = -Math.PI / 2;
   ray.renderOrder = 3;
@@ -127,9 +128,9 @@ export function buildFabric(scene: THREE.Scene) {
   scene.add(rayGroup);
 
   const defects = [
-    { x: -.82, start: .51, width: .51, type: "snag" },
-    { x: .81, start: .72, width: .43, type: "hole" },
-    { x: .25, start: .32, width: .49, type: "snag", storyFinding: true },
+    { x: -.82, start: .51, width: .44, type: "snag" },
+    { x: .81, start: .72, width: .39, type: "hole" },
+    { x: .25, start: .32, width: .44, type: "snag", storyFinding: true },
   ].map((spec, i) => {
     const group = new THREE.Group();
     const mark = new THREE.Group();
@@ -145,10 +146,10 @@ export function buildFabric(scene: THREE.Scene) {
       strip.renderOrder = 5;
       mark.add(strip);
     }
-    const boxDepth = .31;
+    const boxDepth = .28;
     for (const side of [-1, 1]) {
-      flat(spec.width + .012, .021, 0, side * boxDepth / 2, border);
-      flat(.021, boxDepth, side * spec.width / 2, 0, border);
+      flat(spec.width + .012, .014, 0, side * boxDepth / 2, border);
+      flat(.014, boxDepth, side * spec.width / 2, 0, border);
     }
     if (spec.type === "hole") {
       const geometry = new THREE.CircleGeometry(.112, 17);
@@ -162,6 +163,7 @@ export function buildFabric(scene: THREE.Scene) {
       group.add(hole);
     }
     const strands = new THREE.MeshStandardMaterial({ color: spec.type === "hole" ? "#a4b797" : "#e9bc9a", roughness: .95 });
+    const fibres: THREE.BufferGeometry[] = [];
     for (let strand = 0; strand < (spec.type === "hole" ? 9 : 16); strand++) {
       const angle = strand * 2.4;
       const radius = .076 + Math.sin(strand * 6) * .03;
@@ -170,8 +172,10 @@ export function buildFabric(scene: THREE.Scene) {
         new THREE.Vector3(Math.cos(angle + .6) * radius * .42, .021 + .017 * Math.sin(strand) ** 2, Math.sin(angle + .6) * radius),
         new THREE.Vector3(Math.cos(angle + 2.7) * radius * 1.37, .004, Math.sin(angle + 1.1) * radius * .6),
       ]);
-      group.add(new THREE.Mesh(new THREE.TubeGeometry(patch, 8, .0043, 4, false), strands));
+      fibres.push(new THREE.TubeGeometry(patch, 7, .0037, 4, false));
     }
+    group.add(new THREE.Mesh(mergeGeometries(fibres), strands));
+    for (const fibre of fibres) fibre.dispose();
     return { ...spec, group, mark };
   });
 
@@ -186,8 +190,9 @@ export function buildFabric(scene: THREE.Scene) {
       texture.offset.y = -(distance * textureFrequency % 1);
     }
     const scan = (Math.sin(elapsed * tau / 2.8 - 1.1) + 1) / 2;
-    tint.opacity = .16 + .15 * scanEmphasis;
-    grid.opacity = .39 + .24 * scanEmphasis;
+    tint.opacity = .09 + .10 * scanEmphasis;
+    grid.opacity = .26 + .22 * scanEmphasis;
+    beam.material.uniforms.emphasis.value = scanEmphasis;
     place(rayGroup, THREE.MathUtils.lerp(scanStart + .006, scanEnd - .006, scan), 0, .02);
     for (const { x, start, group, mark, storyFinding } of defects) {
       const along = (start + distance / length) % sampleSpacing;

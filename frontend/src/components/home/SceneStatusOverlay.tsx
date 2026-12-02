@@ -42,8 +42,8 @@ export function ScenePanels({ copy, phase }: { copy: SceneCopy; phase: Inspectio
     <div className={styles.scenePanels} aria-hidden="true">
       {/* The 7:4 camera framing fixes the lens and tag positions in this viewBox. */}
       <svg className={styles.sceneConnectors} viewBox="0 0 700 400" preserveAspectRatio="none" fill="none">
-        {phase === "scan" && <path d="M149 90H304l38 22 31-16" />}
-        {phase === "decision" && <ellipse cx="173" cy="242" rx="15" ry="22" />}
+        {phase === "scan" && <path d="M149 90H302l33 25 34-17" />}
+        {phase === "decision" && <ellipse cx="168" cy="245" rx="15" ry="22" />}
       </svg>
       {cards.map(card => (
         <div

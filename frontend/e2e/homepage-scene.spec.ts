@@ -80,12 +80,16 @@ test("live inspection follows the six phases, loops and resumes from the paused 
   const visibleStage = story.locator('[data-visible="true"]');
   await expect(canvas).toBeVisible();
   const firstCanvas = await canvas.elementHandle();
-  const started = await page.evaluate(() => performance.getEntriesByName("threadeye:scene-first-frame")[0]!.startTime);
+  const [started, firstDraw] = await page.evaluate(() => [
+    performance.getEntriesByName("threadeye:scene-clock-start")[0]!.startTime,
+    performance.getEntriesByName("threadeye:scene-first-frame")[0]!.startTime,
+  ]);
+  expect(firstDraw).toBeGreaterThanOrEqual(started);
   for (const [index, phase] of [...inspectionPhases, "feed" as const].entries()) {
     await expect(story).toHaveAttribute("data-story-phase", phase, { timeout: 5500 });
     const elapsed = (await page.evaluate(() => performance.now())) - started;
-    // The clock starts at the first RAF timestamp, before the first draw returns.
-    expect(elapsed).toBeGreaterThanOrEqual(index * 2000 - 300);
+    // Compare with the RAF timestamp that drives the simulation, even when the first draw blocks.
+    expect(elapsed).toBeGreaterThanOrEqual(index * 2000 - 20);
     expect(elapsed).toBeLessThan(index * 2000 + 1200);
     await expect(visibleStage).toContainText(`Stage ${index % 6 + 1} of 6`);
     if (phase === "decision") {

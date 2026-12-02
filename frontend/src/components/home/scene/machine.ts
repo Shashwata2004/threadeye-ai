@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { labelTexture, machineMaterials, textileTextures } from "./materials";
+import { labelTexture, machineMaterials, rollLayersTexture, textileTextures } from "./materials";
 
 export const roll = { y: 1.45, z: -1.38, radius: .65, width: 3.75 };
 export const guide = { y: .98, z: 1.65, radius: .23 };
@@ -9,7 +9,7 @@ export const scanLens = new THREE.Vector3(0, 2.986, .42);
 export function buildMachine(scene: THREE.Scene) {
   const machine = new THREE.Group();
   scene.add(machine);
-  const { steel, satin, dark, paint, rubber, brass, light } = machineMaterials();
+  const { steel, satin, dark, paint, rubber, brass, card, light } = machineMaterials();
 
   function box(parent: THREE.Object3D, x: number, y: number, z: number, w: number, h: number, d: number, material: THREE.Material, bevel = .025) {
     const mesh = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 1, bevel), material);
@@ -40,7 +40,8 @@ export function buildMachine(scene: THREE.Scene) {
     machine.add(mesh);
   }
 
-  box(machine, 0, .96, -.19, 4.38, .22, 3.25, steel);
+  box(machine, 0, .96, -.19, 4.38, .20, 3.25, steel, .015);
+  box(machine, 0, .91, 1.464, 4.12, .055, .027, dark, .007);
   box(machine, 0, 1.087, .02, 4.23, .069, 2.85, dark);
   box(machine, 0, .76, 1.71, 4.4, .13, .13, satin);
   for (const x of [-2.06, 2.06]) {
@@ -49,10 +50,15 @@ export function buildMachine(scene: THREE.Scene) {
     box(machine, x, 1.35, roll.z, .21, .71, .61, steel, .06);
     axle(machine, x, roll.y, roll.z, .294, .29, dark);
     axle(machine, x * 1.07, roll.y, roll.z, .238, .14, satin);
-    axle(machine, x * 1.117, roll.y, roll.z, .102, .11, dark);
+    axle(machine, x * 1.107, roll.y, roll.z, .175, .027, dark, 24);
+    axle(machine, x * 1.117, roll.y, roll.z, .102, .11, steel, 24);
+    for (const angle of [Math.PI / 3, Math.PI, Math.PI * 5 / 3]) {
+      bolt(x * 1.11, roll.y + Math.cos(angle) * .195, roll.z + Math.sin(angle) * .195, "x");
+    }
     for (const z of [-1.63, 1.67]) {
       box(machine, x, .44, z, .18, .86, .23, steel);
-      box(machine, x, .04, z, .33, .075, .39, rubber);
+      box(machine, x, .055, z, .36, .042, .41, dark, .008);
+      box(machine, x, .021, z, .31, .04, .36, rubber, .012);
       box(machine, x, .78, z, .32, .28, .35, dark);
       bolt(x + Math.sign(x) * .172, .81, z, "x");
     }
@@ -66,41 +72,21 @@ export function buildMachine(scene: THREE.Scene) {
   rollGroup.position.set(0, roll.y, roll.z);
   machine.add(rollGroup);
   const woven = textileTextures();
-  for (const texture of [woven.color, woven.bump]) texture.repeat.set(6.4, 7);
+  for (const texture of [woven.color, woven.bump]) texture.repeat.set(5.5, 6);
   const textile = new THREE.MeshStandardMaterial({
-    map: woven.color, bumpMap: woven.bump, bumpScale: .021, roughness: .92,
+    map: woven.color, bumpMap: woven.bump, bumpScale: .012, roughness: .92,
   });
   const body = new THREE.Mesh(new THREE.CylinderGeometry(roll.radius, roll.radius, roll.width, 64, 1, true), textile);
   body.rotation.z = Math.PI / 2;
   rollGroup.add(body);
 
+  const layers = new THREE.MeshStandardMaterial({ map: rollLayersTexture(), roughness: .97 });
+  const layersGeometry = new THREE.RingGeometry(.215, roll.radius, 56);
   for (const side of [-1, 1]) {
-    const layers = ["#1b5051", "#406764", "#799388", "#68796a", "#a99976"].map(color =>
-      new THREE.MeshStandardMaterial({ color, side: THREE.DoubleSide, roughness: .98 }));
-    const layerCount = 44;
-    const positions = new Map<THREE.Material, number[]>();
-    for (let layer = 0; layer < layerCount; layer++) {
-      const radius = THREE.MathUtils.lerp(.236, .65, layer / layerCount);
-      const material = layers[(layer * 23 ^ layer >> 1) % layers.length];
-      const vertices = positions.get(material) ?? [];
-      const tilt = Math.sin(layer * 3) * .003;
-      for (let segment = 0; segment < 64; segment++) {
-        const a = segment / 64 * Math.PI * 2;
-        const b = (segment + 1) / 64 * Math.PI * 2;
-        const point = (angle: number, r: number) => [
-          side * (roll.width / 2 + .004), Math.cos(angle) * r + tilt, Math.sin(angle) * r,
-        ];
-        vertices.push(...point(a, radius), ...point(b, radius), ...point(a, radius + .011),
-          ...point(b, radius), ...point(b, radius + .011), ...point(a, radius + .011));
-      }
-      positions.set(material, vertices);
-    }
-    for (const [material, vertices] of positions) {
-      const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
-      geometry.computeVertexNormals();
-      rollGroup.add(new THREE.Mesh(geometry, material));
-    }
+    const edge = new THREE.Mesh(layersGeometry, layers);
+    edge.position.x = side * (roll.width / 2 + .004);
+    edge.rotation.y = side * Math.PI / 2;
+    rollGroup.add(edge);
     const lip = new THREE.Mesh(new THREE.TorusGeometry(.208, .026, 8, 36), brass);
     lip.position.x = side * (roll.width / 2 + .018);
     lip.rotation.y = Math.PI / 2;
@@ -113,11 +99,13 @@ export function buildMachine(scene: THREE.Scene) {
     const group = new THREE.Group();
     group.position.set(0, spec.y, spec.z);
     machine.add(group);
-    axle(group, 0, 0, 0, spec.radius, 4.26, satin, 48);
+    axle(group, 0, 0, 0, spec.radius, 4.26, spec === guide ? satin : rubber, 48);
     for (const side of [-1, 1]) {
       axle(group, side * 2.07, 0, 0, spec.radius * 1.05, .11, dark);
       box(group, side * 2.075, spec.radius, 0, .085, .009, .028, brass, .002);
-      axle(machine, side * 2.2, spec.y, spec.z, .064, .18, satin);
+      box(machine, side * 2.16, spec.y - .08, spec.z, .22, .29, .34, dark, .04);
+      axle(machine, side * 2.25, spec.y, spec.z, .125, .10, steel, 24);
+      axle(machine, side * 2.32, spec.y, spec.z, .067, .07, satin, 24);
     }
     return { group, radius: spec.radius };
   });
@@ -125,17 +113,24 @@ export function buildMachine(scene: THREE.Scene) {
   // Cantilevered camera head, anchored to the far side of the frame.
   const cameraZ = scanLens.z;
   box(machine, 2.2, 2.075, cameraZ, .24, 2.49, .27, steel);
+  box(machine, 2.2, 1.152, cameraZ, .35, .08, .40, satin, .012);
   box(machine, 2.2, 3.39, cameraZ, .34, .32, .37, dark);
   box(machine, 1.02, 3.44, cameraZ, 2.62, .19, .21, steel, .038);
   box(machine, 1.02, 3.494, cameraZ + .105, 2.63, .035, .021, satin, .008);
-  box(machine, 0, 3.38, cameraZ, 1.15, .43, .69, paint, .07);
+  box(machine, 0, 3.58, cameraZ, .26, .07, .72, dark, .011);
+  box(machine, 0, 3.38, cameraZ, 1.18, .43, .69, paint, .042);
+  box(machine, 0, 3.19, cameraZ, 1.14, .07, .65, dark, .016);
+  for (const y of [3.32, 3.38, 3.44]) {
+    box(machine, -.594, y, cameraZ, .026, .024, .45, dark, .006);
+  }
   box(machine, 0, 3.585, cameraZ, 1.09, .043, .63, steel, .018);
   const badge = new THREE.Mesh(new THREE.PlaneGeometry(.88, .32),
     new THREE.MeshBasicMaterial({ map: labelTexture("brand") }));
   badge.position.set(-.05, 3.38, cameraZ + .347);
   machine.add(badge);
   cylinder(machine, 0, 3.12, cameraZ, .252, .095, dark, 48);
-  cylinder(machine, 0, 3.049, cameraZ, .208, .065, satin, 48);
+  cylinder(machine, 0, 3.061, cameraZ, .228, .043, satin, 48);
+  cylinder(machine, 0, 3.033, cameraZ, .223, .031, rubber, 48);
   cylinder(machine, 0, 3.01, cameraZ, .166, .023, dark, 48);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(.176, .017, 10, 48), light);
   ring.rotation.x = Math.PI / 2;
@@ -143,6 +138,7 @@ export function buildMachine(scene: THREE.Scene) {
   machine.add(ring);
   const lens = new THREE.MeshStandardMaterial({ color: "#0e5d68", metalness: .45, roughness: .15, emissive: "#128683", emissiveIntensity: .42 });
   cylinder(machine, 0, 2.993, cameraZ, .143, .016, lens, 48);
+  cylinder(machine, -.48, 3.61, cameraZ - .13, .071, .086, satin, 16);
   bolt(-.48, 3.49, cameraZ + .347, "z");
   bolt(.49, 3.49, cameraZ + .347, "z");
   const indicator = new THREE.Mesh(new THREE.SphereGeometry(.026, 12, 8), light);
@@ -163,7 +159,7 @@ export function buildMachine(scene: THREE.Scene) {
   tag.position.set(-2.29, 1.16, -.98);
   tag.rotation.set(-.13, -.43, -.11);
   machine.add(tag);
-  box(tag, 0, -.13, 0, .40, .50, .026, brass, .012);
+  box(tag, 0, -.13, 0, .40, .50, .026, card, .012);
   const paper = new THREE.Mesh(new THREE.PlaneGeometry(.381, .48),
     new THREE.MeshBasicMaterial({ map: labelTexture("tag") }));
   paper.position.set(0, -.13, .018);

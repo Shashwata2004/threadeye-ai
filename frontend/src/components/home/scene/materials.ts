@@ -11,19 +11,29 @@ function paintTexture(width: number, height: number, paint: (context: CanvasRend
 }
 
 export function textileTextures() {
+  const size = 192;
+  const pitch = 8;
+  const threads = size / pitch;
   function weave(bump: boolean) {
-    return paintTexture(128, 128, context => {
-      const image = context.createImageData(128, 128);
-      for (let y = 0; y < 128; y++) {
-        for (let x = 0; x < 128; x++) {
-          const cellX = x >> 2;
-          const cellY = y >> 2;
-          const warp = (cellX + cellY) % 4 < 2;
-          const crossSection = Math.sin((warp ? x : y) % 4 * Math.PI / 4 + Math.PI / 8);
-          const fibre = ((x * 13 ^ y * 29 ^ x * y) & 15) - 7;
-          const shade = crossSection * 25 + (warp ? 6 : -6) + fibre;
-          const index = (y * 128 + x) * 4;
-          const rgb = bump ? [78, 78, 78] : [9, 59, 66];
+    return paintTexture(size, size, context => {
+      const image = context.createImageData(size, size);
+      const rgb = bump ? [104, 104, 104] : [21, 78, 83];
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const column = Math.floor(x / pitch);
+          const row = Math.floor(y / pitch);
+          const warp = (column + row) % 2 === 0;
+          const cross = warp ? x : y;
+          const along = warp ? y : x;
+          const yarn = Math.sin(Math.PI * (cross % pitch + .5) / pitch);
+          const lift = Math.sin(Math.PI * (along % pitch + .5) / pitch);
+          const strand = warp ? column : row;
+          const dye = 5 * Math.sin(strand * 2 * Math.PI * 7 / threads);
+          const slub = 3 * Math.sin(along * 2 * Math.PI * 5 / size + strand);
+          const grain = ((x * 13 ^ y * 29 ^ x * y) & 7) - 3;
+          const shade = (yarn * (.7 + .3 * lift) - .5) * (bump ? 86 : 29)
+            + dye + slub + grain + (warp ? 3 : -3);
+          const index = (y * size + x) * 4;
           for (let channel = 0; channel < 3; channel++) image.data[index + channel] = rgb[channel] + shade;
           image.data[index + 3] = 255;
         }
@@ -41,15 +51,54 @@ export function textileTextures() {
   return { color, bump };
 }
 
+export function rollLayersTexture() {
+  const texture = paintTexture(256, 256, context => {
+    context.fillStyle = "#244247";
+    context.fillRect(0, 0, 256, 256);
+    for (let ring = 0; ring < 54; ring++) {
+      const variation = (ring * 29 ^ ring >> 1) % 19;
+      const radius = 41 + ring * 1.61;
+      context.beginPath();
+      context.ellipse(128 + Math.sin(ring) * .65, 128, radius, radius - .7, 0, 0, Math.PI * 2);
+      context.strokeStyle = `rgb(${48 + variation * 4}, ${84 + variation * 3}, ${76 + variation * 3})`;
+      context.lineWidth = .9 + (ring % 4) * .14;
+      context.stroke();
+    }
+  });
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
 export function machineMaterials() {
-  const steel = new THREE.MeshStandardMaterial({ color: "#97a5a5", metalness: .77, roughness: .31 });
-  const satin = new THREE.MeshStandardMaterial({ color: "#ccd3d0", metalness: .74, roughness: .22 });
-  const dark = new THREE.MeshStandardMaterial({ color: "#263841", metalness: .55, roughness: .42 });
-  const paint = new THREE.MeshStandardMaterial({ color: "#1f3949", metalness: .35, roughness: .38 });
-  const rubber = new THREE.MeshStandardMaterial({ color: "#232c30", roughness: .92 });
-  const brass = new THREE.MeshStandardMaterial({ color: "#a4845b", metalness: .55, roughness: .44 });
+  const brushed = paintTexture(128, 128, context => {
+    const image = context.createImageData(128, 128);
+    for (let y = 0; y < 128; y++) {
+      const grooves = 17 * Math.sin(y * Math.PI * 27 / 64) + 12 * Math.cos(y * Math.PI * 49 / 64);
+      for (let x = 0; x < 128; x++) {
+        const grain = ((x * 11 ^ y * 19 ^ x * y) & 15) - 7;
+        const index = (y * 128 + x) * 4;
+        image.data[index] = image.data[index + 1] = image.data[index + 2] = 167 + grooves + grain;
+        image.data[index + 3] = 255;
+      }
+    }
+    context.putImageData(image, 0, 0);
+  });
+  brushed.wrapS = brushed.wrapT = THREE.RepeatWrapping;
+  const steel = new THREE.MeshStandardMaterial({
+    color: "#a1a8a8", metalness: .8, roughness: .70, roughnessMap: brushed,
+    bumpMap: brushed, bumpScale: .0025,
+  });
+  const satin = new THREE.MeshStandardMaterial({
+    color: "#d3dbdc", metalness: .67, roughness: .48, roughnessMap: brushed,
+  });
+  const dark = new THREE.MeshStandardMaterial({ color: "#32434b", metalness: .48, roughness: .55 });
+  const paint = new THREE.MeshStandardMaterial({ color: "#163244", metalness: .27, roughness: .47 });
+  const rubber = new THREE.MeshStandardMaterial({ color: "#283132", roughness: .96 });
+  const brass = new THREE.MeshStandardMaterial({ color: "#a4845b", metalness: .42, roughness: .53 });
+  const card = new THREE.MeshStandardMaterial({ color: "#b39163", roughness: .94 });
   const light = new THREE.MeshBasicMaterial({ color: "#83ffef" });
-  return { steel, satin, dark, paint, rubber, brass, light };
+  return { steel, satin, dark, paint, rubber, brass, card, light };
 }
 
 export function labelTexture(kind: "brand" | "tag") {
@@ -99,6 +148,27 @@ export function labelTexture(kind: "brand" | "tag") {
   });
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
+  return texture;
+}
+
+export function wallTexture() {
+  const texture = paintTexture(256, 128, context => {
+    const shade = context.createLinearGradient(0, 0, 0, 128);
+    shade.addColorStop(0, "#777777");
+    shade.addColorStop(.28, "#939393");
+    shade.addColorStop(.53, "#b4b4b4");
+    shade.addColorStop(1, "#727272");
+    context.fillStyle = shade;
+    context.fillRect(0, 0, 256, 128);
+    for (const x of [26, 69, 112, 155, 198, 241]) {
+      const spill = context.createRadialGradient(x, 36, 2, x, 36, 24);
+      spill.addColorStop(0, "#fff9");
+      spill.addColorStop(1, "#fff0");
+      context.fillStyle = spill;
+      context.fillRect(x - 24, 12, 48, 48);
+    }
+  });
+  texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
 }
 

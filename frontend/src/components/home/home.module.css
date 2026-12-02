@@ -7,7 +7,7 @@
   --home-cta: #08766a;
   --home-on-cta: #fffaf0;
   --home-line: #d5c5ae;
-  --home-thread: #b18c5624;
+  --home-thread: #99744a0b;
   --home-impact: #103b44;
   --home-footer: #142b42;
   --home-mint: #d5f1e5;
@@ -18,8 +18,9 @@
   min-height: 100svh;
   color: var(--home-ink);
   background:
-    repeating-linear-gradient(45deg, transparent 0 3px, var(--home-thread) 3px 4px, transparent 4px 8px),
-    repeating-linear-gradient(-45deg, transparent 0 3px, var(--home-thread) 3px 4px, transparent 4px 8px),
+    repeating-linear-gradient(0deg, transparent 0 2px, var(--home-thread) 2px 3px),
+    repeating-linear-gradient(90deg, transparent 0 3px, var(--home-thread) 3px 4px),
+    radial-gradient(ellipse at 0 12rem, var(--home-paper), transparent 64%),
     var(--home-ivory);
 }
 
@@ -32,7 +33,7 @@
   --home-cta: #87dfc7;
   --home-on-cta: #102821;
   --home-line: #4b656d;
-  --home-thread: #a3c6bf12;
+  --home-thread: #a3c6bf0a;
   --home-impact: #133a42;
   --home-footer: #0b1c2b;
   --home-mint: #214840;
@@ -148,20 +149,20 @@
   color: var(--home-paper);
 }
 
-.main { padding-block: clamp(1.15rem, 2.7vw, 2.5rem) clamp(1rem, 1.5vw, 1.5rem); }
+.main { padding-block: clamp(1rem, 2.1vw, 1.9rem) clamp(1rem, 1.5vw, 1.5rem); }
 .hero, .workflow, .features, .impact { scroll-margin-block-start: 1rem; }
 
 .hero {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 2.8fr);
-  gap: clamp(1rem, 2.4vw, 2.25rem);
+  gap: clamp(1rem, 2vw, 1.85rem);
   align-items: center;
 }
 
 .heroIntro { padding: clamp(.25rem, 1.25vw, 1rem); }
 .heroTitle {
-  border-inline-start: .45rem solid var(--home-teal);
-  padding-inline-start: clamp(.8rem, 1.2vw, 1.35rem);
+  border-inline-start: .3rem solid var(--home-teal);
+  padding-inline-start: clamp(.8rem, 1.2vw, 1.2rem);
 }
 
 .heroTitle h1,
@@ -173,13 +174,13 @@
 }
 
 .heroTitle h1 {
-  font-size: clamp(2.55rem, 4.8vw, 4.8rem);
+  font-size: clamp(2.55rem, 4.6vw, 4.65rem);
   line-height: 1;
   letter-spacing: -.04em;
 }
 
 .heroTitle p {
-  max-width: 22ch;
+  max-width: 25ch;
   margin-block-start: .45rem;
   font-size: clamp(1.45rem, 2.15vw, 2.1rem);
   line-height: 1.12;
@@ -187,7 +188,7 @@
 
 .heroSummary {
   max-width: 47ch;
-  margin-block: .95rem 1.4rem;
+  margin-block: .85rem 1.15rem;
   color: var(--home-body);
   font-size: clamp(1rem, 1.34vw, 1.2rem);
   line-height: 1.5;
@@ -238,7 +239,7 @@
   aspect-ratio: 7 / 4;
   min-width: 0;
   border: 1px solid var(--home-line);
-  border-radius: 1.15rem;
+  border-radius: 1rem;
   background:
     radial-gradient(ellipse at 42% 26%, var(--home-paper), transparent 69%),
     repeating-linear-gradient(0deg, var(--home-thread) 0 1px, transparent 1px 4px),
@@ -522,7 +523,7 @@
   inset: 0;
   z-index: 1;
   pointer-events: none;
-  --story-panel: color-mix(in srgb, var(--home-paper) 96%, transparent);
+  --story-panel: color-mix(in srgb, var(--home-paper) 97%, transparent);
 }
 
 .scene figcaption, .sceneToggle { z-index: 2; }
@@ -532,10 +533,10 @@
   width: 21.5%;
   padding: .47rem .53rem;
   border: 1px solid var(--home-line);
-  border-radius: .65rem;
+  border-radius: .72rem;
   background: var(--story-panel);
   color: var(--home-ink);
-  box-shadow: 0 .15rem .5rem var(--home-shadow);
+  box-shadow: 0 .24rem .65rem var(--home-shadow);
   font-size: .75rem;
   line-height: 1.2;
   transition: border-color 220ms ease, box-shadow 220ms ease;
@@ -586,18 +587,15 @@
   height: 100%;
   stroke: var(--home-teal);
   stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .sceneConnectors ellipse { stroke-dasharray: 4 3; }
 
 @media (min-width: 72rem) {
-  .scenePanels { display: block; animation: storyboard-appear 230ms ease-out both; }
+  .scenePanels { display: block; }
   .sceneStage .sceneOutcomes { display: none; }
-}
-
-@keyframes storyboard-appear {
-  from { opacity: 0; }
-  to { opacity: 1; }
 }
 
 .sceneStory {
@@ -679,6 +677,5 @@
 .sceneCard .sceneOutcomes { display: grid; }
 
 @media (prefers-reduced-motion: reduce) {
-  .scenePanels { animation: none; }
   .sceneCard { transition: none; }
 }
