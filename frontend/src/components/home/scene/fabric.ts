@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { guide, roll, scanLens } from "./machine";
 import { textileTextures } from "./materials";
+import { fabricSpeed, inspectionCycleSeconds } from "./timeline";
 
 const tau = Math.PI * 2;
 const scanStart = .45;
@@ -16,6 +17,9 @@ export function buildFabric(scene: THREE.Scene) {
     [.786, guide.z + .25], [.68, guide.z + .26],
   ].map(([y, z]) => new THREE.Vector3(0, y, z)));
   const length = path.getLength();
+  // Repeat the sample defects after a full story cycle. Every wrap is beyond
+  // the visible fabric. The weave and rollers use the full accumulated travel.
+  const sampleSpacing = fabricSpeed * inspectionCycleSeconds / length;
   const point = (along: number, x: number, lift = 0) => {
     const value = path.getPointAt(along);
     value.x = x;
@@ -125,7 +129,7 @@ export function buildFabric(scene: THREE.Scene) {
   const defects = [
     { x: -.82, start: .51, width: .51, type: "snag" },
     { x: .81, start: .72, width: .43, type: "hole" },
-    { x: .25, start: .32, width: .49, type: "snag" },
+    { x: .25, start: .32, width: .49, type: "snag", storyFinding: true },
   ].map((spec, i) => {
     const group = new THREE.Group();
     const mark = new THREE.Group();
@@ -177,18 +181,22 @@ export function buildFabric(scene: THREE.Scene) {
     group.rotation.x = -Math.atan2(tangent.y, tangent.z);
   }
 
-  return (distance: number, elapsed: number) => {
+  return (distance: number, elapsed: number, scanEmphasis: number, highlightDefect: boolean) => {
     for (const texture of [textures.color, textures.bump]) {
       texture.offset.y = -(distance * textureFrequency % 1);
     }
     const scan = (Math.sin(elapsed * tau / 2.8 - 1.1) + 1) / 2;
+    tint.opacity = .16 + .15 * scanEmphasis;
+    grid.opacity = .39 + .24 * scanEmphasis;
     place(rayGroup, THREE.MathUtils.lerp(scanStart + .006, scanEnd - .006, scan), 0, .02);
-    for (const { x, start, group, mark } of defects) {
-      const along = (start + distance / length) % 1.23;
+    for (const { x, start, group, mark, storyFinding } of defects) {
+      const along = (start + distance / length) % sampleSpacing;
       group.visible = along > .045 && along < .955;
       if (group.visible) {
         place(group, along, x, .013);
-        mark.visible = along > scanStart + .045 && along < scanEnd - .015;
+        const flagged = highlightDefect && storyFinding && along > scanStart + .045;
+        mark.visible = flagged || (along > scanStart + .045 && along < scanEnd - .015);
+        mark.scale.set(flagged ? 1.12 : 1, 1, flagged ? 1.12 : 1);
       }
     }
   };

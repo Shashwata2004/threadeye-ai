@@ -5,13 +5,15 @@ import { flushSync } from "react-dom";
 import * as THREE from "three";
 import { useTheme } from "@/components/ThemeToggle";
 import { buildScene } from "./scene/buildScene";
+import { inspectionStage, type InspectionPhase } from "./scene/timeline";
 import styles from "./home.module.css";
 
 type SceneStatus = "ready" | "unavailable" | "context-lost";
 
-export default function TextileInspectionScene({ paused, onStatus }: {
+export default function TextileInspectionScene({ paused, onStatus, onPhase }: {
   paused: boolean;
   onStatus: (status: SceneStatus) => void;
+  onPhase: (phase: InspectionPhase) => void;
 }) {
   const surface = useRef<HTMLDivElement>(null);
   const controller = useRef<{ refresh: () => void } | null>(null);
@@ -19,6 +21,7 @@ export default function TextileInspectionScene({ paused, onStatus }: {
   const isPaused = useEffectEvent(() => paused);
   const getTheme = useEffectEvent(() => theme);
   const updateStatus = useEffectEvent(onStatus);
+  const updatePhase = useEffectEvent(onPhase);
 
   useEffect(() => {
     const holder = surface.current;
@@ -38,6 +41,7 @@ export default function TextileInspectionScene({ paused, onStatus }: {
     let stopped = false;
     let previous: number | undefined;
     let elapsed = 0;
+    let lastPhase: InspectionPhase = "feed";
 
     function stopFrame() {
       if (frame !== undefined) window.cancelAnimationFrame(frame);
@@ -71,7 +75,8 @@ export default function TextileInspectionScene({ paused, onStatus }: {
     function draw() {
       if (!renderer || !model || stopped) return;
       try {
-        model.animate(elapsed);
+        const { phase, timeInPhase } = inspectionStage(elapsed);
+        model.animate(elapsed, phase, timeInPhase);
         renderer.render(model.scene, model.camera);
         if (!ready && renderer.info.render.calls > 0 && !renderer.getContext().isContextLost()) {
           ready = true;
@@ -79,6 +84,10 @@ export default function TextileInspectionScene({ paused, onStatus }: {
           // Reveal within the same animation frame as the first draw with real scene pixels.
           flushSync(() => updateStatus("ready"));
           performance.mark("threadeye:scene-revealed");
+        }
+        if (ready && phase !== lastPhase) {
+          lastPhase = phase;
+          updatePhase(phase);
         }
       } catch {
         unavailable();

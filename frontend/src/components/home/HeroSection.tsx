@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { SceneLoader } from "./SceneLoader";
+import { inspectionPhases } from "./scene/timeline";
+import type { SceneCopy } from "./SceneStatusOverlay";
 import styles from "./home.module.css";
 
 const capabilities = [
@@ -12,6 +14,14 @@ const capabilities = [
 export async function HeroSection() {
   const t = await getTranslations("home");
   const brand = await getTranslations("app");
+  const stages = Object.fromEntries(inspectionPhases.map((phase, index) => [
+    phase,
+    {
+      title: t(`story.${phase}.title`),
+      detail: t(`story.${phase}.detail`),
+      progress: t("story.progress", { current: index + 1, total: inspectionPhases.length }),
+    },
+  ])) as SceneCopy["stages"];
 
   return (
     <section id="home" className={styles.hero} aria-labelledby="home-title">
@@ -41,6 +51,12 @@ export async function HeroSection() {
         description={t("sceneDescription")}
         pauseLabel={t("scenePause")}
         resumeLabel={t("sceneResume")}
+        story={{
+          stages,
+          summary: t("story.summary"),
+          outcomes: { pass: t("story.pass"), borderline: t("story.borderline"), fail: t("story.fail") },
+          scanSteps: [t("story.scanFabric"), t("story.scanFindings"), t("story.scanSupport")],
+        }}
       />
     </section>
   );

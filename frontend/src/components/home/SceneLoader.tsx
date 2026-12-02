@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { ScenePanels, SceneStoryStrip, type SceneCopy } from "./SceneStatusOverlay";
+import type { InspectionPhase } from "./scene/timeline";
 import styles from "./home.module.css";
 
 type InspectionCanvas = typeof import("./TextileInspectionScene").default;
@@ -24,13 +26,15 @@ function loadScene(): SceneModule {
   })();
 }
 
-function AnimatedLayer({ module, pauseLabel, resumeLabel }: {
+function AnimatedLayer({ module, status, onStatus, onPhase, pauseLabel, resumeLabel }: {
   module: SceneModule;
+  status: SceneStatus;
+  onStatus: (status: SceneStatus) => void;
+  onPhase: (phase: InspectionPhase) => void;
   pauseLabel: string;
   resumeLabel: string;
 }) {
   const [Canvas, setCanvas] = useState<InspectionCanvas | null>(null);
-  const [status, setStatus] = useState<SceneStatus>("loading");
   const [paused, setPaused] = useState(false);
 
   useEffect(() => {
@@ -38,16 +42,16 @@ function AnimatedLayer({ module, pauseLabel, resumeLabel }: {
     void module.then(Component => {
       if (!active) return;
       if (Component) setCanvas(() => Component);
-      else setStatus("unavailable");
+      else onStatus("unavailable");
     });
     return () => { active = false; };
-  }, [module]);
+  }, [module, onStatus]);
 
   return (
     <>
       <div className={styles.sceneLayer} data-scene-layer={status}>
         {Canvas && (status === "loading" || status === "ready") && (
-          <Canvas paused={paused} onStatus={setStatus} />
+          <Canvas paused={paused} onStatus={onStatus} onPhase={onPhase} />
         )}
       </div>
       {status === "ready" && (
@@ -67,14 +71,18 @@ function AnimatedLayer({ module, pauseLabel, resumeLabel }: {
   );
 }
 
-export function SceneLoader({ caption, description, pauseLabel, resumeLabel }: {
+export function SceneLoader({ caption, description, pauseLabel, resumeLabel, story }: {
   caption: string;
   description: string;
   pauseLabel: string;
   resumeLabel: string;
+  story: SceneCopy;
 }) {
   const figure = useRef<HTMLElement>(null);
   const [module, setModule] = useState<SceneModule | null>(null);
+  const [status, setStatus] = useState<SceneStatus>("loading");
+  const [phase, setPhase] = useState<InspectionPhase>("feed");
+  const live = module !== null && status === "ready";
 
   useEffect(() => {
     const element = figure.current;
@@ -91,6 +99,8 @@ export function SceneLoader({ caption, description, pauseLabel, resumeLabel }: {
       observer?.disconnect();
       if (motion.matches) {
         setModule(null);
+        setStatus("loading");
+        setPhase("feed");
         return;
       }
       const { top, bottom } = element.getBoundingClientRect();
@@ -113,10 +123,19 @@ export function SceneLoader({ caption, description, pauseLabel, resumeLabel }: {
   }, []);
 
   return (
-    <figure className={styles.scene} ref={figure}>
-      <div className={styles.scenePoster} data-scene-poster role="img" aria-label={description} />
-      {module && <AnimatedLayer module={module} pauseLabel={pauseLabel} resumeLabel={resumeLabel} />}
-      <figcaption>{caption}</figcaption>
-    </figure>
+    <div className={styles.scenePresentation}>
+      <figure className={styles.scene} ref={figure}>
+        <div className={styles.scenePoster} data-scene-poster role="img" aria-label={description} />
+        {live && <ScenePanels copy={story} phase={phase} />}
+        {module && (
+          <AnimatedLayer
+            module={module} status={status} onStatus={setStatus} onPhase={setPhase}
+            pauseLabel={pauseLabel} resumeLabel={resumeLabel}
+          />
+        )}
+        <figcaption>{caption}</figcaption>
+      </figure>
+      <SceneStoryStrip copy={story} phase={live ? phase : null} />
+    </div>
   );
 }

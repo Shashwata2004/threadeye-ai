@@ -4,6 +4,7 @@ import type { Theme } from "@/components/ThemeToggle";
 import { buildFabric } from "./fabric";
 import { buildMachine, roll, scanLens } from "./machine";
 import { contactTexture } from "./materials";
+import { fabricSpeed, type InspectionPhase } from "./timeline";
 
 function disposeScene(scene: THREE.Scene) {
   const geometries = new Set<THREE.BufferGeometry>();
@@ -141,11 +142,15 @@ export function buildScene(renderer: THREE.WebGLRenderer) {
         hemi.intensity = dark ? .85 : 1.25;
         rim.intensity = dark ? 2.2 : 1.45;
       },
-      animate(elapsed: number) {
-        const distance = elapsed * .43;
+      animate(elapsed: number, phase: InspectionPhase, timeInPhase: number) {
+        const distance = elapsed * fabricSpeed;
+        const scan = phase === "scan"
+          ? THREE.MathUtils.smoothstep(timeInPhase, 0, .25) * (1 - THREE.MathUtils.smoothstep(timeInPhase, 1.75, 2))
+          : 0;
+        lamp.intensity = 3.6 + 2.3 * scan;
         rollGroup.rotation.x = distance / roll.radius;
         for (const { group, radius } of rollers) group.rotation.x = distance / radius;
-        advanceFabric(distance, elapsed);
+        advanceFabric(distance, elapsed, scan, phase === "defect");
       },
     };
   } catch (error) {

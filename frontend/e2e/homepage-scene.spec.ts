@@ -1,4 +1,14 @@
 import { expect, test, type Locator } from "@playwright/test";
+import { inspectionPhases, inspectionStage } from "../src/components/home/scene/timeline";
+
+test("inspection timeline changes every two active seconds and wraps at twelve", () => {
+  inspectionPhases.forEach((phase, index) => {
+    expect(inspectionStage(index * 2)).toEqual({ phase, timeInPhase: 0 });
+    expect(inspectionStage(index * 2 + 1.999).phase).toBe(phase);
+  });
+  expect(inspectionStage(12)).toEqual({ phase: "feed", timeInPhase: 0 });
+  expect(inspectionStage(17.5)).toEqual({ phase: "defect", timeInPhase: 1.5 });
+});
 
 async function readFrame(canvas: Locator) {
   return canvas.evaluate((node: HTMLCanvasElement) => {
@@ -41,6 +51,8 @@ test("a delayed 3D module shows the matching poster while homepage links work", 
     });
     expect(decoded).toBeGreaterThan(0);
     await expect(page.locator("figure svg[role=img]")).toHaveCount(0);
+    await expect(page.locator("[data-story-phase]")).toHaveAttribute("data-story-phase", "static");
+    await expect(page.locator("[data-story-card]")).toHaveCount(0);
     await expect(page.locator('[data-scene-layer="loading"]')).toHaveCount(1);
     await expect(page.locator('[data-scene-layer="loading"]')).toBeHidden();
     await expect(page.locator('[data-scene-layer="ready"]')).toHaveCount(0);
@@ -59,6 +71,58 @@ test("a delayed 3D module shows the matching poster while homepage links work", 
     release();
   }
 });
+
+test("live inspection follows the six phases, loops and resumes from the paused phase", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "NEXT_LOCALE", value: "en", url: baseURL! }]);
+  await page.goto("/");
+  const story = page.locator("[data-story-phase]");
+  const canvas = page.locator('[data-scene-layer="ready"] canvas');
+  const visibleStage = story.locator('[data-visible="true"]');
+  await expect(canvas).toBeVisible();
+  const firstCanvas = await canvas.elementHandle();
+  const started = await page.evaluate(() => performance.getEntriesByName("threadeye:scene-first-frame")[0]!.startTime);
+  for (const [index, phase] of [...inspectionPhases, "feed" as const].entries()) {
+    await expect(story).toHaveAttribute("data-story-phase", phase, { timeout: 5500 });
+    const elapsed = (await page.evaluate(() => performance.now())) - started;
+    // The clock starts at the first RAF timestamp, before the first draw returns.
+    expect(elapsed).toBeGreaterThanOrEqual(index * 2000 - 300);
+    expect(elapsed).toBeLessThan(index * 2000 + 1200);
+    await expect(visibleStage).toContainText(`Stage ${index % 6 + 1} of 6`);
+    if (phase === "decision") {
+      await expect(visibleStage).toContainText("Possible quality outcomes");
+      await expect(visibleStage.locator("[data-outcome]")).toHaveText(["✓Pass", "!Borderline", "×Fail"]);
+    }
+  }
+
+  await expect(story).toHaveAttribute("data-story-phase", "scan");
+  await page.getByRole("button", { name: "Pause animation" }).click();
+  await page.waitForTimeout(2200);
+  await expect(story).toHaveAttribute("data-story-phase", "scan");
+  await page.getByRole("button", { name: "Resume animation" }).click();
+  await expect(story).toHaveAttribute("data-story-phase", "defect");
+  expect(await firstCanvas?.evaluate(node => node === document.querySelector("figure canvas"))).toBe(true);
+  expect(await page.evaluate(() => performance.getEntriesByName("threadeye:scene-first-frame").length)).toBe(1);
+});
+
+for (const locale of ["en", "bn"] as const) {
+  test(`inspection story fits all supported widths and follows the theme (${locale})`, async ({ page, context, baseURL }) => {
+    await context.addCookies([{ name: "NEXT_LOCALE", value: locale, url: baseURL! }]);
+    await page.goto("/");
+    const story = page.locator("[data-story-phase]");
+    await expect(story.locator('[data-visible="true"]')).toContainText(
+      locale === "en" ? "Fabric feeding" : "কাপড় পরীক্ষার জন্য এগিয়ে যাচ্ছে",
+    );
+    await page.getByRole("button", { name: locale === "en" ? "Dark mode" : "ডার্ক মোড" }).click();
+    await expect(page.locator("[data-theme]")).toHaveAttribute("data-theme", "dark");
+    for (const width of [320, 390, 768, 1024, 1440, 1536]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      const card = page.locator('[data-story-card="scan"]');
+      if (width >= 1440) await expect(card).toBeVisible();
+      else await expect(card).toBeHidden();
+    }
+  });
+}
 
 test("3D renders visible pixels, animates, pauses, resumes and cleans up on remount", async ({ page, context, baseURL }) => {
   // Keep the GPU framebuffer readable between rAF callbacks for pixel assertions.
@@ -143,6 +207,8 @@ test("reduced motion keeps the localized illustration and responds to preference
   await expect(page.locator("figcaption")).toHaveText("কাপড় পরীক্ষার নমুনা কার্যপ্রবাহ");
   await expect(page.locator("[data-scene-poster]")).toBeVisible();
   await expect(page.locator("figure canvas")).toHaveCount(0);
+  await expect(page.locator("[data-story-phase]")).toHaveAttribute("data-story-phase", "static");
+  await expect(page.locator("[data-story-card]")).toHaveCount(0);
 
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const canvas = page.locator('[data-scene-layer="ready"] canvas');
@@ -164,6 +230,7 @@ test("unavailable WebGL preserves the scene's size and usable homepage links", a
   await context.addCookies([{ name: "NEXT_LOCALE", value: "en", url: baseURL! }]);
   await page.goto("/");
   await expect(page.locator('[data-scene-layer="unavailable"]')).toHaveCount(1);
+  await expect(page.locator("[data-story-phase]")).toHaveAttribute("data-story-phase", "static");
   const illustration = page.getByRole("img", { name: /overhead camera/i });
   await expect(illustration).toBeVisible();
   const bounds = await illustration.boundingBox();
@@ -184,6 +251,7 @@ test("losing the WebGL context returns to the illustration", async ({ page }) =>
   });
   expect(causedLoss).toBe(true);
   await expect(page.locator('[data-scene-layer="context-lost"]')).toHaveCount(1);
+  await expect(page.locator("[data-story-phase]")).toHaveAttribute("data-story-phase", "static");
   await expect(page.locator("figure canvas")).toHaveCount(0);
   await expect(page.locator("[data-scene-poster]")).toBeVisible();
 });
