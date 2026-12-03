@@ -1,4 +1,4 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { inspectionPhases, inspectionStage } from "../src/components/home/scene/timeline";
 
 test("inspection timeline changes every two active seconds and wraps at twelve", () => {
@@ -72,7 +72,23 @@ test("a delayed 3D module shows the matching poster while homepage links work", 
   }
 });
 
+type SceneClockWindow = Window & { sceneFrameTime: number };
+
+async function setSceneFrameTime(page: Page, milliseconds: number) {
+  await page.evaluate(async time => {
+    (window as unknown as SceneClockWindow).sceneFrameTime = time;
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  }, milliseconds);
+}
+
 test("live inspection follows the six phases, loops and resumes from the paused phase", async ({ page, context, baseURL }) => {
+  // Keep real browser draws and control their timestamps so polling cannot miss a phase under load.
+  await page.addInitScript(() => {
+    const sceneClock = window as unknown as SceneClockWindow;
+    sceneClock.sceneFrameTime = 0;
+    const requestFrame = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = callback => requestFrame(() => callback(sceneClock.sceneFrameTime));
+  });
   await context.addCookies([{ name: "NEXT_LOCALE", value: "en", url: baseURL! }]);
   await page.goto("/");
   const story = page.locator("[data-story-phase]");
@@ -80,17 +96,13 @@ test("live inspection follows the six phases, loops and resumes from the paused 
   const visibleStage = story.locator('[data-visible="true"]');
   await expect(canvas).toBeVisible();
   const firstCanvas = await canvas.elementHandle();
-  const [started, firstDraw] = await page.evaluate(() => [
-    performance.getEntriesByName("threadeye:scene-clock-start")[0]!.startTime,
-    performance.getEntriesByName("threadeye:scene-first-frame")[0]!.startTime,
-  ]);
-  expect(firstDraw).toBeGreaterThanOrEqual(started);
+  const clockStarts = await page.evaluate(() =>
+    performance.getEntriesByName("threadeye:scene-clock-start").map(mark => mark.startTime),
+  );
+  expect(clockStarts).toEqual([0]);
   for (const [index, phase] of [...inspectionPhases, "feed" as const].entries()) {
-    await expect(story).toHaveAttribute("data-story-phase", phase, { timeout: 5500 });
-    const elapsed = (await page.evaluate(() => performance.now())) - started;
-    // Compare with the RAF timestamp that drives the simulation, even when the first draw blocks.
-    expect(elapsed).toBeGreaterThanOrEqual(index * 2000 - 20);
-    expect(elapsed).toBeLessThan(index * 2000 + 1200);
+    await setSceneFrameTime(page, index * 2000 + 100);
+    await expect(story).toHaveAttribute("data-story-phase", phase);
     await expect(visibleStage).toContainText(`Stage ${index % 6 + 1} of 6`);
     if (phase === "decision") {
       await expect(visibleStage).toContainText("Possible quality outcomes");
@@ -98,11 +110,15 @@ test("live inspection follows the six phases, loops and resumes from the paused 
     }
   }
 
+  await setSceneFrameTime(page, 14100);
   await expect(story).toHaveAttribute("data-story-phase", "scan");
   await page.getByRole("button", { name: "Pause animation" }).click();
-  await page.waitForTimeout(2200);
+  await setSceneFrameTime(page, 24100);
   await expect(story).toHaveAttribute("data-story-phase", "scan");
   await page.getByRole("button", { name: "Resume animation" }).click();
+  await setSceneFrameTime(page, 24100);
+  await expect(story).toHaveAttribute("data-story-phase", "scan");
+  await setSceneFrameTime(page, 26100);
   await expect(story).toHaveAttribute("data-story-phase", "defect");
   expect(await firstCanvas?.evaluate(node => node === document.querySelector("figure canvas"))).toBe(true);
   expect(await page.evaluate(() => performance.getEntriesByName("threadeye:scene-first-frame").length)).toBe(1);
