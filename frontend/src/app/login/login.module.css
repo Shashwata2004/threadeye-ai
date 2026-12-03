@@ -1,0 +1,15 @@
+/* Match the dark canvas in components/home/home.module.css. */
+.page[data-theme="dark"] {
+  --login-thread: #a3c6bf0a;
+  background:
+    repeating-linear-gradient(0deg, transparent 0 2px, var(--login-thread) 2px 3px),
+    repeating-linear-gradient(90deg, transparent 0 3px, var(--login-thread) 3px 4px),
+    radial-gradient(ellipse at 0 12rem, #182f3d, transparent 64%),
+    #102230;
+}
+
+.factoryIllustration {
+  width: min(100%, 50rem);
+  aspect-ratio: 1200 / 800;
+  margin-inline: auto;
+}

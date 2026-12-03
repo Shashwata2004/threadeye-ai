@@ -11,6 +11,7 @@ import { LoginRobot } from "@/components/LoginRobot";
 import { ThemeToggle, useTheme } from "@/components/ThemeToggle";
 import { api } from "@/lib/api/client";
 import "@/styles/fabric.css";
+import styles from "./login.module.css";
 
 export default function LoginPage() {
   const t = useTranslations();
@@ -44,7 +45,7 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="te-linen relative min-h-screen overflow-hidden" data-theme={theme}>
+    <div className={`te-linen relative min-h-screen overflow-hidden ${styles.page}`} data-theme={theme}>
       <ModeBanner />
       <div className="flex justify-end gap-2 p-4">
         <ThemeToggle />
@@ -104,10 +105,9 @@ export default function LoginPage() {
         </LoginRobot>
         <p className="mt-4 text-xs text-(--te-faint)">{t("login.demoHint")}</p>
       </main>
-      {/* Background drawing, centred at the bottom of the screen under the login box. Decorative. */}
       <div
         aria-hidden="true"
-        className="te-sketch-login pointer-events-none absolute bottom-0 left-1/2 h-[max(240px,calc(100vh-43rem))] w-full max-w-[860px] -translate-x-1/2 bg-contain bg-bottom bg-no-repeat opacity-35"
+        className={`te-sketch-login pointer-events-none bg-contain bg-bottom bg-no-repeat opacity-35 ${styles.factoryIllustration}`}
       />
     </div>
   );
