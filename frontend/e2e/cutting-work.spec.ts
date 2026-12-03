@@ -22,7 +22,7 @@ for (const locale of ["bn", "en"]) {
       ]});
       return route.fulfill({status: 404, json: {detail: "mock endpoint unavailable"}});
     });
-    await page.goto("/");
+    await page.goto("/dashboard");
     await expect(page).toHaveURL(/\/cutting$/);
     await expect(page.locator('nav[aria-label="main"] a[href="/cutting"]')).toHaveText(locale === "bn" ? "কাটিং কাজ" : "Cutting work");
     const table = page.getByTestId("cutting-work-list");

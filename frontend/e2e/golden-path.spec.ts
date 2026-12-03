@@ -64,7 +64,8 @@ for (const lang of ["bn", "en"] as const) test(`core flow (${lang}): live inspec
   await page.locator("input:not([type=password])").first().fill("inspector");
   await page.locator("input[type=password]").fill(PASSWORD);
   await page.locator("button[type=submit]").click();
-  await page.waitForURL((u) => !u.pathname.startsWith("/login"));
+  await expect(page).toHaveURL("/dashboard");
+  await expect(page.getByTestId("current-user")).toBeVisible();
   await expect(page.getByTestId("simulated-banner")).toBeVisible();
   // The inspector's UI language (saved per user), switched with the header toggle.
   await page.getByRole("button", { name: lang === "bn" ? "বাংলা" : "English" }).click();

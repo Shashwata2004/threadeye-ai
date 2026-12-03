@@ -20,7 +20,7 @@ import "@/styles/fabric.css";
 // Navigation follows server-side permissions (from /auth/me). Hiding a link is only UX:
 // the API enforces every permission itself.
 const NAV: { href: string; key: string; perm: string | string[] }[] = [
-  { href: "/", key: "dashboard", perm: ["dashboard.read", "dashboard.own_shift"] },
+  { href: "/dashboard", key: "dashboard", perm: ["dashboard.read", "dashboard.own_shift"] },
   { href: "/lots", key: "lots", perm: "lots.read" },
   { href: "/inspect", key: "inspect", perm: "inspections.read" },
   { href: "/cutting", key: "cutting", perm: "cutting.read" },
@@ -54,7 +54,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     : [];
   const landing = me?.role === "cutting_master" ? "/cutting" : items[0]?.href;
   useEffect(() => {
-    if (pathname === "/" && landing && landing !== "/") router.replace(landing);
+    if (pathname === "/dashboard" && landing && landing !== "/dashboard") router.replace(landing);
   }, [pathname, landing, router]);
 
   async function logout() {
@@ -98,7 +98,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <nav aria-label="main" className="te-denim flex flex-col justify-between sm:min-h-[calc(100vh-7rem)] sm:w-56">
           <ul className="flex gap-1 overflow-x-auto p-2 sm:flex-col">
             {items.map((n) => {
-              const active = n.href === "/" ? pathname === "/" : pathname.startsWith(n.href);
+              const active = n.href === "/dashboard" ? pathname === "/dashboard" : pathname.startsWith(n.href);
               return (
                 <li key={n.href}>
                   <Link

@@ -54,7 +54,7 @@ for (const locale of ["en", "bn"] as const) {
     await context.addCookies([{ name: "te_session", value: "chart-fixture", url: baseURL! }, { name: "NEXT_LOCALE", value: locale, url: baseURL! }]);
     await page.addInitScript(theme => localStorage.setItem("te-theme", theme), locale === "bn" ? "dark" : "light");
     await fixtures(page, locale);
-    await page.goto("/");
+    await page.goto("/dashboard");
     const donut = page.getByTestId("verdict-donut");
     await expect(donut.locator(".recharts-sector")).toHaveCount(3);
     await expect(donut.locator("strong").first()).toHaveText("6");
@@ -92,7 +92,7 @@ for (const locale of ["en", "bn"] as const) {
     await page.getByRole("button", { name: locale === "bn" ? "লাইট মোড" : "Dark mode" }).click();
     await expect(bars.locator("[data-chart-ready]")).toHaveAttribute("data-chart-ready", "true");
     await page.screenshot({ path: `test-results/charts-${locale}.png`, fullPage: true });
-    for (const [path, testId] of [["/", "verdict-donut"], ["/suppliers", "mill-trend"], [`/inspections/${id}`, "defect-heatmap"]]) {
+    for (const [path, testId] of [["/dashboard", "verdict-donut"], ["/suppliers", "mill-trend"], [`/inspections/${id}`, "defect-heatmap"]]) {
       await page.goto(path);
       const chart = page.getByTestId(testId);
       if (testId === "verdict-donut") await expect(chart.locator(".recharts-sector")).toHaveCount(3);
@@ -108,7 +108,12 @@ for (const locale of ["en", "bn"] as const) {
   test(`empty charts do not invent measurements (${locale})`, async ({ page, context, baseURL }) => {
     await context.addCookies([{ name: "te_session", value: "chart-fixture", url: baseURL! }, { name: "NEXT_LOCALE", value: locale, url: baseURL! }]);
     await fixtures(page, locale, true);
-    for (const [path, testId] of [["/", "verdict-donut"], ["/suppliers", "mill-trend"], [`/inspections/${id}`, "defect-heatmap"], ["/benchmark", "benchmark-bars"]]) {
+    await page.goto("/dashboard");
+    await expect(page.getByText(locale === "bn"
+      ? "এই ফিল্টারে কোনো চূড়ান্ত পরীক্ষা পাওয়া যায়নি।"
+      : "No finalized inspections match these filters.")).toBeVisible();
+    await expect(page.getByTestId("verdict-donut")).toHaveCount(0);
+    for (const [path, testId] of [["/suppliers", "mill-trend"], [`/inspections/${id}`, "defect-heatmap"], ["/benchmark", "benchmark-bars"]]) {
       await page.goto(path);
       await expect(page.getByTestId(testId).getByRole("status")).toHaveText(locale === "bn" ? "এখনো চার্ট দেখানোর তথ্য নেই।" : "No data to plot yet.");
       await expect(page.getByTestId(testId).locator("[data-chart-ready]")).toHaveCount(0);

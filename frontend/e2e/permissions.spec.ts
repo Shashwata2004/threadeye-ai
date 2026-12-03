@@ -20,6 +20,8 @@ async function mockRole(page: Page, role: keyof typeof roles) {
     if (path === "/api/v1/auth/me") return route.fulfill({json: {
       id: "permission-test", username: role, role, display_name: role, locale: "en", digit_style: "latin", permissions,
     }});
+    // The supervisor shell loads its authorized notification feed even on a denied page.
+    if (role === "qc_supervisor" && path === "/api/v1/cutting-notifications") return route.fulfill({json: []});
     requested.push(path);
     return route.fulfill({json: []});
   });
@@ -47,7 +49,7 @@ for (const role of Object.keys(roles) as (keyof typeof roles)[]) {
       await page.goto(path);
       const notice = page.getByTestId("permission-notice");
       await expect(notice).toContainText("does not have permission");
-      await expect(notice.getByRole("link")).toHaveAttribute("href", permissions.some(p => p.startsWith("dashboard.")) ? "/" : "/lots");
+      await expect(notice.getByRole("link")).toHaveAttribute("href", permissions.some(p => p.startsWith("dashboard.")) ? "/dashboard" : "/lots");
       await expect(page.locator("main canvas, main form")).toHaveCount(0);
       expect(requested, `denied page ${path} must not query its data`).toEqual([]);
     }
