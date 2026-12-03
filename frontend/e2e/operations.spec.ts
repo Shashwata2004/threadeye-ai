@@ -80,6 +80,10 @@ for (const locale of ["en", "bn"] as const) test(`operations persist (${locale})
 
   const id = await finalized(page.request);
   await login(page.request, "supervisor");
+  const decision = await page.request.post(`/api/v1/inspections/${id}/decision`, {
+    data: {final_verdict: "ACCEPT", reason: "E2E supervisor accepted the inspected roll"},
+  });
+  expect(decision.status()).toBe(200);
   await page.goto(`/inspections/${id}/cutting`);
   await page.getByRole("button", {name: text("Approve cutting plan", "কাটিং অনুমোদন"), exact: true}).click();
   await expect(page.getByText(text("Approved", "অনুমোদিত"), {exact: true})).toBeVisible();
