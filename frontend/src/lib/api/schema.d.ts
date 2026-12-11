@@ -807,28 +807,8 @@ export interface paths {
         get: operations["get_lot_api_v1_lots__lot_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/lots/{lot_id}/hide": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Hide Lot
-         * @description Hide a delivery from the lists. Nothing is deleted: the record, its rolls and its evidence
-         *     are kept, and the change is audited.
-         */
-        post: operations["hide_lot_api_v1_lots__lot_id__hide_post"];
-        delete?: never;
+        /** Delete Lot */
+        delete: operations["delete_lot_api_v1_lots__lot_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -5452,7 +5432,7 @@ export interface operations {
             };
         };
     };
-    hide_lot_api_v1_lots__lot_id__hide_post: {
+    delete_lot_api_v1_lots__lot_id__delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -5464,13 +5444,11 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            200: {
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["LotOut"];
-                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

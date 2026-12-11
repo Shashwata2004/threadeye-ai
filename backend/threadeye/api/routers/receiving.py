@@ -212,8 +212,9 @@ def create_buyer(
     response_model=ReceivingSuggestions,
     dependencies=[Depends(require(Perm.LOTS_READ))],
 )
-def receiving_suggestions(db: Session = Depends(get_db)) -> ReceivingSuggestions:
+def receiving_suggestions(response: Response, db: Session = Depends(get_db)) -> ReceivingSuggestions:
     """Distinct values already used on deliveries, newest first, for autocomplete in the UI."""
+    response.headers["Cache-Control"] = "no-store"
     rows = db.execute(select(Lot).order_by(Lot.created_at.desc()).limit(500)).scalars().all()
 
     def distinct(values: Sequence[str | None]) -> list[str]:
@@ -285,19 +286,21 @@ def get_lot(lot_id: uuid.UUID, db: Session = Depends(get_db)) -> LotOut:
     return _lot_out(db, _get_lot(db, lot_id))
 
 
-@router.post("/lots/{lot_id}/hide", response_model=LotOut)
-def hide_lot(
+@router.delete("/lots/{lot_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_lot(
     lot_id: uuid.UUID,
     request: Request,
     actor: User = Depends(require(Perm.LOTS_WRITE)),
     db: Session = Depends(get_db),
-) -> LotOut:
-    """Hide a delivery from the lists. Nothing is deleted: the record, its rolls and its evidence
-    are kept, and the change is audited."""
+) -> Response:
     lot = _get_lot(db, lot_id, lock=True)
-    svc.hide_lot(db, lot, actor, ip=client_ip(request))
+    try:
+        roll_ids = svc.delete_lot(db, lot, actor, ip=client_ip(request))
+    except svc.ReceivingError as exc:
+        raise _fail(exc) from exc
     db.commit()
-    return _lot_out(db, lot)
+    datasets.cleanup_lot_uploads(lot.id, roll_ids)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 def _verdict_out(db: Session, lot: Lot, summary: svc.LotSummary) -> LotVerdictOut:

@@ -249,10 +249,14 @@
     "registeredOf": "{count} of {declared} registered",
     "inspection": "Inspection",
     "actions": "Actions",
-    "hide": "Hide",
-    "hiding": "Hiding…",
-    "hideTitle": "Hide this delivery from the lists. Nothing is deleted.",
-    "hideFailed": "Could not hide the delivery: {detail}"
+    "delete": "Delete",
+    "deleting": "Deleting…",
+    "deleteTitle": "Permanently delete this challan and its registered rolls and uploaded roll videos.",
+    "confirmDeleteTitle": "Delete challan permanently?",
+    "confirmDeleteMessage": "Are you sure you want to permanently delete challan {challan}? Its registered rolls and uploaded roll videos will also be deleted. This cannot be undone.",
+    "deleteHistoryWarning": "Challans with inspection history cannot be deleted.",
+    "deleteFailed": "Could not delete the challan: {detail}",
+    "cancelDelete": "Cancel"
   },
   "status": {
     "registered": "Registered",

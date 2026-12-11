@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import { Autocomplete, type AutocompleteOption } from "@/components/Autocomplete";
 import { SampleBadge } from "@/components/badges";
 import { Button, Field, inputClass } from "@/components/form";
@@ -128,7 +128,10 @@ function NewLotForm({ onDone, canAddMill, canAddBuyer }: { onDone: () => void; c
     if (form.supplier_id === "__new__") {
       await queryClient.invalidateQueries({ queryKey: ["suppliers"] });
     }
-    await queryClient.invalidateQueries({ queryKey: ["lots"] });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["lots"] }),
+      queryClient.invalidateQueries({ queryKey: ["receiving-suggestions"] }),
+    ]);
     onDone();
     router.push(`/lots/${data.id}`);
   }
@@ -270,24 +273,28 @@ export default function LotsPage() {
   const { data: me } = useMe();
   const { data: lots, error, isLoading } = useLots(true, { live: true });
   const [creating, setCreating] = useState(false);
-  const [hiding, setHiding] = useState<string | null>(null);
-  const [hideError, setHideError] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; challan: string } | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const deleteDialog = useRef<HTMLDialogElement>(null);
   const canWrite = hasPerm(me, "lots.write");
   const canAddMill = hasPerm(me, "master_data.write");
   const canAddBuyer = hasPerm(me, "master_data.write");
 
-  /** Hide a delivery from the lists. The record itself is kept on the server. */
-  async function hide(lotId: string) {
-    setHiding(lotId);
-    setHideError(null);
-    const { data, error: err } = await api.POST("/api/v1/lots/{lot_id}/hide", {
-      params: { path: { lot_id: lotId } },
+  async function deleteDelivery() {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setDeleteError(null);
+    const { error: err } = await api.DELETE("/api/v1/lots/{lot_id}", {
+      params: { path: { lot_id: deleteTarget.id } },
     });
-    setHiding(null);
-    if (!data) {
-      setHideError(t("lots.hideFailed", { detail: errorDetail(err) }));
+    setDeleting(false);
+    if (err) {
+      setDeleteError(t("lots.deleteFailed", { detail: errorDetail(err) }));
       return;
     }
+    deleteDialog.current?.close();
+    setDeleteTarget(null);
     await queryClient.invalidateQueries({ queryKey: ["lots"] });
   }
 
@@ -301,11 +308,6 @@ export default function LotsPage() {
         {canWrite && !creating && <Button onClick={() => setCreating(true)}>{t("lots.new")}</Button>}
       </div>
       {!canWrite && me && <p className="text-sm text-slate-500">{t("lots.readOnly")}</p>}
-      {hideError && (
-        <p role="alert" className="text-sm text-red-700">
-          {hideError}
-        </p>
-      )}
       {creating && <NewLotForm canAddMill={canAddMill} canAddBuyer={canAddBuyer} onDone={() => setCreating(false)} />}
 
       {error ? (
@@ -360,13 +362,17 @@ export default function LotsPage() {
                     {canWrite && (
                       <button
                         type="button"
-                        onClick={() => hide(lot.id)}
-                        disabled={hiding === lot.id}
-                        aria-label={t("lots.hide")}
-                        title={t("lots.hideTitle")}
-                        className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                        onClick={() => {
+                          setDeleteTarget({ id: lot.id, challan: lot.challan_no });
+                          setDeleteError(null);
+                          deleteDialog.current?.showModal();
+                        }}
+                        disabled={deleting}
+                        aria-label={t("lots.delete")}
+                        title={t("lots.deleteTitle")}
+                        className="rounded-md border border-red-300 bg-white px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
                       >
-                        {hiding === lot.id ? t("lots.hiding") : t("lots.hide")}
+                        {t("lots.delete")}
                       </button>
                     )}
                   </td>
@@ -376,6 +382,41 @@ export default function LotsPage() {
           </table>
         </div>
       )}
+      <dialog
+        ref={deleteDialog}
+        aria-labelledby="delete-challan-title"
+        aria-describedby="delete-challan-description"
+        onClose={() => setDeleteTarget(null)}
+        onCancel={(event) => {
+          if (deleting) event.preventDefault();
+        }}
+        className="m-auto w-[calc(100%-2rem)] max-w-md rounded-lg border border-slate-300 bg-white p-5 text-slate-900 shadow-xl backdrop:bg-black/50"
+      >
+        <h2 id="delete-challan-title" className="font-semibold">{t("lots.confirmDeleteTitle")}</h2>
+        <p id="delete-challan-description" className="my-3 text-sm text-slate-700">
+          {t("lots.confirmDeleteMessage", { challan: deleteTarget?.challan ?? "" })}
+        </p>
+        <p className="mb-4 text-sm font-medium text-red-700">{t("lots.deleteHistoryWarning")}</p>
+        {deleteError && <p role="alert" className="mb-4 text-sm text-red-700">{deleteError}</p>}
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => deleteDialog.current?.close()}
+            disabled={deleting}
+            className="rounded-md border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            {t("lots.cancelDelete")}
+          </button>
+          <button
+            type="button"
+            onClick={() => void deleteDelivery()}
+            disabled={deleting}
+            className="rounded-md bg-red-700 px-3 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50"
+          >
+            {deleting ? t("lots.deleting") : t("lots.delete")}
+          </button>
+        </div>
+      </dialog>
     </div>
   );
 }

@@ -2215,16 +2215,13 @@
             }
           }
         }
-      }
-    },
-    "/api/v1/lots/{lot_id}/hide": {
-      "post": {
+      },
+      "delete": {
         "tags": [
           "receiving"
         ],
-        "summary": "Hide Lot",
-        "description": "Hide a delivery from the lists. Nothing is deleted: the record, its rolls and its evidence\nare kept, and the change is audited.",
-        "operationId": "hide_lot_api_v1_lots__lot_id__hide_post",
+        "summary": "Delete Lot",
+        "operationId": "delete_lot_api_v1_lots__lot_id__delete",
         "parameters": [
           {
             "name": "lot_id",
@@ -2238,15 +2235,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LotOut"
-                }
-              }
-            }
+          "204": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",

@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from threadeye.core.ids import uuid7
@@ -26,10 +26,11 @@ from threadeye.db.models import (
     Machine,
     Roll,
     RuleProfileRow,
+    Setting,
     Supplier,
     User,
 )
-from threadeye.services import live
+from threadeye.services import datasets, storage
 
 DEFAULT_PROFILE_NAME = "Default 4-point"
 PARITY_PROFILE_NAME = "Simulator parity"
@@ -365,38 +366,33 @@ def decide_lot(db: Session, lot: Lot, decision: str, reason: str, actor: User, *
     return summary
 
 
-def hide_lot(db: Session, lot: Lot, actor: User, *, ip: str | None = None) -> Lot:
-    """Hide a delivery from the lists without deleting it: the record, its rolls and its evidence stay.
-
-    The lot is archived, which the list endpoints filter out; audits keep the full history.
-    Open inspections are aborted first so no inspection is left running on a hidden delivery.
-    """
-    if lot.status == "archived":
-        return lot
-    inspections = list(
-        db.scalars(
-            select(Inspection)
-            .join(Roll, Roll.id == Inspection.roll_id)
-            .where(Roll.lot_id == lot.id, Inspection.status.in_(live.OPEN))
-            .with_for_update(of=Inspection)
-        )
+def delete_lot(db: Session, lot: Lot, actor: User, *, ip: str | None = None) -> list[uuid.UUID]:
+    """Permanently remove an uninspected delivery while retaining its deletion audit record."""
+    rolls = list(db.scalars(select(Roll).where(Roll.lot_id == lot.id).order_by(Roll.id)))
+    has_inspection = db.scalar(
+        select(Inspection.id).join(Roll, Roll.id == Inspection.roll_id).where(Roll.lot_id == lot.id).limit(1)
     )
-    for inspection in inspections:
-        live.abort(db, inspection, actor, f"hide-{inspection.id}", None)
-    before = {"status": lot.status}
-    lot.status = "archived"
+    if has_inspection:
+        raise ReceivingError(409, "This challan has inspection history and cannot be permanently deleted.")
+
+    roll_ids = [roll.id for roll in rolls]
     audit.record(
         db,
-        action="lot.hide",
+        action="lot.delete",
         actor_user_id=actor.id,
         actor_role=actor.role,
         entity_type="lot",
         entity_id=str(lot.id),
-        before=before,
-        after={"status": lot.status},
+        before={"challan_no": lot.challan_no, "roll_ids": [str(roll_id) for roll_id in roll_ids]},
+        after={"deleted": True, "roll_count": len(roll_ids)},
         ip=ip,
     )
-    return lot
+    for roll_id in roll_ids:
+        storage.delete_prefix(db, f"datasets/{datasets.upload_dataset_id(roll_id)}/")
+        db.execute(delete(Setting).where(Setting.key == datasets.upload_registry_key(roll_id)))
+    db.execute(delete(Roll).where(Roll.lot_id == lot.id))
+    db.delete(lot)
+    return roll_ids
 
 
 # ------------------------------------------------------------------------------------------- seed

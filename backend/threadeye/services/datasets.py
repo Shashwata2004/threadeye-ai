@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
+import shutil
 import tempfile
 import uuid
 from dataclasses import dataclass
@@ -25,6 +27,8 @@ from threadeye.db.session import get_sessionmaker
 from threadeye.services import storage
 from threadeye.settings import get_settings
 from threadeye.sources.simulated_roll import TrackFrameSource, VideoFileSource
+
+logger = logging.getLogger(__name__)
 
 DATASET_ID = re.compile(r"^[a-z0-9][a-z0-9_\-]{0,63}$")
 # First match wins: a small web preview (scripts/make_web_preview.py) before the full-size video.
@@ -76,6 +80,24 @@ def upload_dataset_id(roll_id: uuid.UUID) -> str:
 
 def upload_registry_key(roll_id: uuid.UUID) -> str:
     return f"roll-video:{roll_id.hex}"
+
+
+def cleanup_lot_uploads(lot_id: uuid.UUID, roll_ids: list[uuid.UUID]) -> None:
+    """Remove local upload files after a challan and its registered rolls are deleted."""
+    root = upload_root()
+    paths = [root / upload_dataset_id(roll_id) for roll_id in roll_ids]
+    staging = root / ".staging"
+    if staging.is_dir():
+        paths.extend(actor_dir / lot_id.hex for actor_dir in staging.iterdir() if actor_dir.is_dir())
+
+    for path in paths:
+        try:
+            if path.is_symlink() or path.is_file():
+                path.unlink(missing_ok=True)
+            elif path.exists():
+                shutil.rmtree(path)
+        except OSError:
+            logger.exception("Could not remove deleted challan upload path %s", path)
 
 
 def _info(directory: Path) -> DatasetInfo | None:

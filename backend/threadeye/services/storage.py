@@ -16,7 +16,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from PIL import Image
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -142,6 +142,14 @@ def blob_size(db: Session, key: str) -> int | None:
     _check_key(key)
     size = db.scalar(select(Blob.size).where(Blob.key == key))
     return int(size) if size is not None else None
+
+
+def delete_prefix(db: Session, prefix: str) -> None:
+    """Delete stored blobs under a validated, directory-shaped key prefix."""
+    if not prefix.endswith("/"):
+        raise StorageError("storage prefix must end with a slash")
+    _check_key(prefix[:-1])
+    db.execute(delete(Blob).where(Blob.key.like(f"{prefix}%")))
 
 
 def read_range(db: Session, key: str, start: int, length: int) -> bytes:

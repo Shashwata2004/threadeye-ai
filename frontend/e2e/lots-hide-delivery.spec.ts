@@ -1,7 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// Hiding a delivery: the button on each row calls the hide endpoint, the row leaves the list,
-// and the record itself is untouched (the server keeps it; only the list changes).
+// Deleting a delivery requires confirmation and removes it from the list.
 // API calls are mocked, so no shared records change.
 
 const SUPPLIERS = [
@@ -33,8 +32,8 @@ function lot(id: string, challan: string) {
   };
 }
 
-/** The list shrinks as deliveries are hidden; the hide endpoint archives, it never deletes. */
-async function mockApi(page: Page, state: { lots: ReturnType<typeof lot>[]; hidden: string[] }) {
+/** Mock the delivery list and its permanent-delete endpoint. */
+async function mockApi(page: Page, state: { lots: ReturnType<typeof lot>[]; deleted: string[] }) {
   await page.route("**/health", route => route.fulfill({ json: { status: "ok", db: "ok", simulated_mode: true } }));
   await page.route("**/api/**", route => {
     const path = new URL(route.request().url()).pathname;
@@ -51,14 +50,12 @@ async function mockApi(page: Page, state: { lots: ReturnType<typeof lot>[]; hidd
         },
       });
     }
-    const hide = path.match(/^\/api\/v1\/lots\/([^/]+)\/hide$/);
-    if (hide) {
-      const id = decodeURIComponent(hide[1]);
-      state.hidden.push(id);
-      const row = state.lots.find(l => l.id === id);
-      // The server keeps the record and marks it archived.
+    const remove = path.match(/^\/api\/v1\/lots\/([^/]+)$/);
+    if (route.request().method() === "DELETE" && remove) {
+      const id = decodeURIComponent(remove[1]);
+      state.deleted.push(id);
       state.lots = state.lots.filter(l => l.id !== id);
-      return route.fulfill({ json: { ...row, status: "archived" } });
+      return route.fulfill({ status: 204 });
     }
     if (path === "/api/v1/lots") return route.fulfill({ json: state.lots });
     if (path === "/api/v1/suppliers") return route.fulfill({ json: SUPPLIERS });
@@ -73,30 +70,36 @@ async function mockApi(page: Page, state: { lots: ReturnType<typeof lot>[]; hidd
   });
 }
 
-test("hiding a delivery removes it from the list but keeps it on the server", async ({ page, context, baseURL }) => {
+test("deleting a delivery requires confirmation and removes it from the list", async ({ page, context, baseURL }) => {
   await context.addCookies([{ name: "te_session", value: "ui-test", url: baseURL! }, { name: "NEXT_LOCALE", value: "en", url: baseURL! }]);
 
-  const state = { lots: [lot("l-1", "CH-2026-1004"), lot("l-2", "CH-2026-1104-01")], hidden: [] as string[] };
+  const state = { lots: [lot("l-1", "CH-2026-1004"), lot("l-2", "CH-2026-1104-01")], deleted: [] as string[] };
   await mockApi(page, state);
   await page.goto("/lots");
 
   await expect(page.getByRole("link", { name: "CH-2026-1004" })).toBeVisible();
   await expect(page.getByRole("link", { name: "CH-2026-1104-01" })).toBeVisible();
 
-  // Every row carries a hide button.
-  await expect(page.getByRole("button", { name: "Hide" })).toHaveCount(2);
+  await expect(page.getByRole("button", { name: "Delete" })).toHaveCount(2);
 
-  await page.getByRole("row", { name: /CH-2026-1004/ }).getByRole("button", { name: "Hide" }).click();
+  await page.getByRole("row", { name: /CH-2026-1004/ }).getByRole("button", { name: "Delete" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText(/permanently delete challan CH-2026-1004/i)).toBeVisible();
+  await expect(dialog.getByText(/inspection history cannot be deleted/i)).toBeVisible();
+  await expect.poll(() => state.deleted).toEqual([]);
 
-  // The hide endpoint was called for that delivery...
-  await expect.poll(() => state.hidden).toEqual(["l-1"]);
-  // ...the row is gone from the list...
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.getByRole("link", { name: "CH-2026-1004" })).toBeVisible();
+
+  await page.getByRole("row", { name: /CH-2026-1004/ }).getByRole("button", { name: "Delete" }).click();
+  await dialog.getByRole("button", { name: "Delete" }).click();
+  await expect.poll(() => state.deleted).toEqual(["l-1"]);
   await expect(page.getByRole("link", { name: "CH-2026-1004" })).toHaveCount(0);
-  // ...and the other delivery is untouched.
   await expect(page.getByRole("link", { name: "CH-2026-1104-01" })).toBeVisible();
 });
 
-test("a reader without lots.write sees no hide button", async ({ page, context, baseURL }) => {
+test("a reader without lots.write sees no delete button", async ({ page, context, baseURL }) => {
   await context.addCookies([{ name: "te_session", value: "ui-test", url: baseURL! }, { name: "NEXT_LOCALE", value: "en", url: baseURL! }]);
 
   await page.route("**/health", route => route.fulfill({ json: { status: "ok", db: "ok", simulated_mode: true } }));
@@ -121,5 +124,5 @@ test("a reader without lots.write sees no hide button", async ({ page, context, 
 
   await page.goto("/lots");
   await expect(page.getByRole("link", { name: "CH-2026-1004" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Hide" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Delete" })).toHaveCount(0);
 });

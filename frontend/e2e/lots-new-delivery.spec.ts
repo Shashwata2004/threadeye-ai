@@ -45,7 +45,7 @@ const SUGGESTIONS = {
   colour: ["Navy", "Off White"],
 };
 
-async function mockApi(page: Page) {
+async function mockApi(page: Page, state?: { suggestions: typeof SUGGESTIONS; suggestionRequests: number }) {
   await page.route("**/health", route => route.fulfill({ json: { status: "ok", db: "ok", simulated_mode: true } }));
   await page.route("**/api/**", route => {
     const path = new URL(route.request().url()).pathname;
@@ -62,6 +62,19 @@ async function mockApi(page: Page) {
         },
       });
     }
+    if (path === "/api/v1/lots" && route.request().method() === "POST") {
+      if (state) {
+        const body = route.request().postDataJSON() as { challan_no: string; order_ref: string | null; fabric_type: string; colour: string | null };
+        state.suggestions = {
+          ...state.suggestions,
+          challan_no: [body.challan_no, ...state.suggestions.challan_no],
+          order_ref: body.order_ref ? [body.order_ref, ...state.suggestions.order_ref] : state.suggestions.order_ref,
+          fabric_type: [body.fabric_type, ...state.suggestions.fabric_type],
+          colour: body.colour ? [body.colour, ...state.suggestions.colour] : state.suggestions.colour,
+        };
+      }
+      return route.fulfill({ json: { id: "l-new" } });
+    }
     if (path === "/api/v1/lots") return route.fulfill({ json: LOTS });
     if (path === "/api/v1/suppliers") return route.fulfill({ json: SUPPLIERS });
     if (path === "/api/v1/buyers") return route.fulfill({ json: BUYERS });
@@ -70,7 +83,10 @@ async function mockApi(page: Page) {
         json: [{ id: "p-1", buyer_id: null, name: "Default 4-point", version: 1, status: "active", threshold_per_100: 40 }],
       });
     }
-    if (path === "/api/v1/suggestions") return route.fulfill({ json: SUGGESTIONS });
+    if (path === "/api/v1/suggestions") {
+      if (state) state.suggestionRequests += 1;
+      return route.fulfill({ json: state?.suggestions ?? SUGGESTIONS, headers: { "Cache-Control": "no-store" } });
+    }
     return route.fulfill({ json: [] });
   });
 }
@@ -106,6 +122,31 @@ test("the delivery form suggests previous values without blocking new typing", a
   await challan.click();
   await page.getByRole("option", { name: "CH-2026-1004" }).click();
   await expect(challan).toHaveValue("CH-2026-1004");
+});
+
+test("registering a delivery refreshes suggestions for the next delivery", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "te_session", value: "ui-test", url: baseURL! }, { name: "NEXT_LOCALE", value: "en", url: baseURL! }]);
+  const state = { suggestions: { ...SUGGESTIONS }, suggestionRequests: 0 };
+  await mockApi(page, state);
+  await page.goto("/lots");
+  await page.getByRole("button", { name: "New delivery" }).click();
+  await expect.poll(() => state.suggestionRequests).toBe(1);
+
+  await page.getByLabel("Challan no.").fill("CH-NEWLY-REGISTERED");
+  await page.getByLabel("Mill").selectOption("s-dbl");
+  await page.getByRole("combobox", { name: "Buyer" }).fill("H&M");
+  await page.getByLabel("Fabric type").fill("Cotton twill 3/1");
+  await page.getByLabel("Rolls declared").fill("3");
+  await page.getByRole("button", { name: "Register delivery" }).click();
+
+  await expect.poll(() => state.suggestionRequests).toBeGreaterThan(1);
+  expect(state.suggestions.challan_no).toContain("CH-NEWLY-REGISTERED");
+
+  await page.goto("/lots");
+  await page.getByRole("button", { name: "New delivery" }).click();
+  const challan = page.getByLabel("Challan no.");
+  await challan.click();
+  await expect(page.getByRole("option", { name: "CH-NEWLY-REGISTERED" })).toBeVisible();
 });
 
 test("the buyer field lists international buyers and accepts a new name", async ({ page, context, baseURL }) => {

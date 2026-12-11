@@ -9,8 +9,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from tests.conftest import login
-from threadeye.db.models import AuditLog, Lot, Roll
+from threadeye.db.models import AuditLog, Blob, Inspection, Lot, Roll, Setting
 from threadeye.db.session import get_sessionmaker
+from threadeye.services import datasets
 
 pytestmark = pytest.mark.integration
 
@@ -220,47 +221,82 @@ def test_buyer_creation_requires_master_data_write(client: TestClient) -> None:
     assert client.post("/api/v1/buyers", json={"name": "Should Not Exist"}).status_code == 403
 
 
-def test_hide_a_delivery_removes_it_from_the_lists_but_keeps_the_record(client: TestClient) -> None:
+def test_delete_delivery_removes_rolls_and_uploads_but_keeps_audit(client: TestClient) -> None:
     login(client, "store")
-    lot = new_lot(client, challan="CH-HIDE-001", rolls=1)
-    assert lot["status"] == "registered"
-    assert any(row["id"] == lot["id"] for row in client.get("/api/v1/lots").json())
+    lot = new_lot(client, challan="CH-DELETE-001", rolls=1)
     rolls = client.post(
         f"/api/v1/lots/{lot['id']}/rolls",
-        json={"rolls": [{"mill_roll_no": "RH-01", "declared_length_yd": 100, "declared_width_in": 58}]},
+        json={"rolls": [{"mill_roll_no": "RD-01", "declared_length_yd": 100, "declared_width_in": 58}]},
     ).json()
-    assert len(rolls) == 1
+    roll_id = uuid.UUID(rolls[0]["id"])
+    dataset_id = datasets.upload_dataset_id(roll_id)
+    uploaded = datasets.upload_root() / dataset_id
+    uploaded.mkdir(parents=True, exist_ok=True)
+    (uploaded / "roll_video.mp4").write_bytes(b"video")
+    staged = datasets.upload_root() / ".staging" / uuid.uuid4().hex / uuid.UUID(lot["id"]).hex
+    staged.mkdir(parents=True, exist_ok=True)
+    (staged / "pending.mp4").write_bytes(b"pending")
+    blob_key = f"datasets/{dataset_id}/video-parts/000"
+    with get_sessionmaker()() as db:
+        db.add(Setting(key=datasets.upload_registry_key(roll_id), value={"dataset": dataset_id}))
+        db.add(Blob(key=blob_key, data=b"video", sha256="0" * 64, size=5, content_type="video/mp4"))
+        db.commit()
 
-    r = client.post(f"/api/v1/lots/{lot['id']}/hide")
-    assert r.status_code == 200, r.text
-    assert r.json()["status"] == "archived"
-
-    # Gone from the list...
-    assert not any(row["id"] == lot["id"] for row in client.get("/api/v1/lots").json())
-    # ...but still on the server, with its rolls.
-    assert client.get(f"/api/v1/lots/{lot['id']}").json()["challan_no"] == "CH-HIDE-001"
-    kept = client.get("/api/v1/rolls", params={"query": {"lot_id": lot["id"]}}).json()
-    assert len(kept) == 1 and kept[0]["mill_roll_no"] == "RH-01"
+    r = client.delete(f"/api/v1/lots/{lot['id']}")
+    assert r.status_code == 204, r.text
+    assert client.get(f"/api/v1/lots/{lot['id']}").status_code == 404
+    assert client.get("/api/v1/rolls", params={"query": {"lot_id": lot["id"]}}).json() == []
+    assert not uploaded.exists()
+    assert not staged.exists()
 
     with get_sessionmaker()() as db:
-        actions = set(db.scalars(select(AuditLog.action)).all())
-        # The row itself is still there, marked archived rather than deleted.
         row = db.get(Lot, uuid.UUID(lot["id"]))
-        assert row is not None and row.status == "archived"
-    assert "lot.hide" in actions
+        roll = db.get(Roll, roll_id)
+        registry = db.get(Setting, datasets.upload_registry_key(roll_id))
+        blob = db.get(Blob, blob_key)
+        actions = set(db.scalars(select(AuditLog.action)).all())
+    assert row is None and roll is None and registry is None and blob is None
+    assert "lot.delete" in actions
 
 
-def test_hiding_a_delivery_requires_lots_write(client: TestClient) -> None:
+def test_delete_delivery_with_inspection_history_is_rejected(client: TestClient) -> None:
     login(client, "store")
-    lot = new_lot(client, challan="CH-HIDE-002", rolls=1)
+    lot = new_lot(client, challan="CH-DELETE-002", rolls=1)
+    rolls = client.post(
+        f"/api/v1/lots/{lot['id']}/rolls",
+        json={"rolls": [{"mill_roll_no": "RD-02", "declared_length_yd": 100, "declared_width_in": 58}]},
+    ).json()
+    with get_sessionmaker()() as db:
+        lot_row = db.get(Lot, uuid.UUID(lot["id"]))
+        assert lot_row is not None
+        db.add(
+            Inspection(
+                roll_id=uuid.UUID(rolls[0]["id"]),
+                rule_profile_id=lot_row.rule_profile_id,
+                provider_snapshot={},
+                source_descriptor={},
+                status="aborted",
+            )
+        )
+        db.commit()
+    response = client.delete(f"/api/v1/lots/{lot['id']}")
+    assert response.status_code == 409
+    assert client.get(f"/api/v1/lots/{lot['id']}").status_code == 200
+
+
+def test_deleting_a_delivery_requires_lots_write(client: TestClient) -> None:
+    login(client, "store")
+    lot = new_lot(client, challan="CH-DELETE-003", rolls=1)
     login(client, "inspector")
-    assert client.post(f"/api/v1/lots/{lot['id']}/hide").status_code == 403
+    assert client.delete(f"/api/v1/lots/{lot['id']}").status_code == 403
 
 
 def test_receiving_suggestions_offer_previous_values(client: TestClient) -> None:
     login(client, "store")
     new_lot(client, challan="CH-SUGGEST-001", rolls=2)
-    sug = client.get("/api/v1/suggestions").json()
+    response = client.get("/api/v1/suggestions")
+    assert response.headers["cache-control"] == "no-store"
+    sug = response.json()
     assert "CH-SUGGEST-001" in sug["challan_no"]
     assert "Cotton twill 3/1" in sug["fabric_type"]
     assert "Navy" in sug["colour"]
