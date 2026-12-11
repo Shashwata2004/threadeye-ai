@@ -9,15 +9,23 @@ supplier scorecard.
 
 International AI Builders Congress 2026 · *Idea to Unicorn* · IndustrySphere AI → **Quality Vision**.
 
-> **Honesty note.** This phase uses a **simulated** detector built on our simulator's answer key.
-> It is **not AI**, and every screen and report says so. No metric is shown unless it is measured.
-> From M4 the team trains its own model (see [docs/PLAN.md](docs/PLAN.md) §10).
+> **Honesty note.** The camera video is **simulated**. The cloud demo uses an answer-key-based
+> **simulated detector (not AI)**; `make demo` runs our **trained YOLOX-S detector** locally.
+> The mode banner distinguishes these configurations. No metric is shown unless it is measured.
+> [Impact evidence](docs/impact/REPORT.md) records measured detection and decision risks;
+> [the pilot protocol](docs/impact/PILOT_PROTOCOL.md) explains how to measure human and business impact.
 
-**Status: M2 (live inspection, end to end) complete.** See [docs/PLAN.md](docs/PLAN.md) for the full plan.
+**Status:** the core flow plus operational verification, cutting approvals, dashboard KPIs, admin editing,
+benchmark history and reviewed-label export are implemented locally. The repository also includes an isolated,
+read-only Evidence Assistant for technical-evidence retrieval and judge review. See
+[docs/MILESTONES.md](docs/MILESTONES.md) for the current scope and checks; the original schedule is in
+[docs/PLAN.md](docs/PLAN.md).
 
 - **Live inspection:** scan a roll, the simulated camera plays, defect boxes move with the fabric, a yard
   tape, speed and running/stopped state, a live points meter; the inspector confirms, rejects (with a
-  reason) or changes the type of each defect in one click or key, and can add a missed defect
+  reason) or changes the type of each defect in one click or key, or rejects the false alarms and
+  confirms all the rest at once; a defect the detector missed is added by pausing and drawing a box
+  around it on the video (exact yard, size and points, with its own evidence photo)
 - **Verdict:** 4-point roll verdict (PASS / BORDERLINE / FAIL), supervisor decision with a reason, roll
   map, evidence photos, report PDF in English or Bangla, labelled SIMULATED with the detector's name
 - **Power-cut safe:** every step is an append-only event; a closed browser or restarted server resumes
@@ -48,17 +56,41 @@ make spike-pdf        # Bangla PDF shaping check → backend/out/spike_bangla.pd
 make help             # all commands
 ```
 
+### Teammate quick start: videos and trained model included
+
+A normal clone includes the four app demo videos, the historical test sample video, and the stable
+YOLOX-S ONNX model in `data/model/` (about 200 MB of bundled assets). Git LFS, a separate model download,
+and Supabase credentials are not required for the local Docker demo.
+
+With Docker and Docker Compose installed, run from the repository root:
+
+```bash
+make assets-check
+make env
+THREADEYE_DETECTOR_PROVIDER=local_model make up
+```
+
+Open **http://localhost:8080** and sign in with a demo role such as `inspector`. The default local
+password is in `.env.example`; `make env` copies that file only when `.env` does not already exist.
+This uses a local PostgreSQL database. `make demo` is the separate shared-Supabase workflow and still
+needs the team's `.env.cloud` for database access; it uses the bundled videos/model when their hashes match.
+
+Ad-hoc generated videos, candidate models, training checkpoints and private environment files stay ignored.
+Dataset provenance and unresolved source licence questions remain documented in [PROVENANCE.md](PROVENANCE.md).
+
 ### Inspect a roll
 
-The live screen plays the simulated sample roll as the camera. Its video is not in git (AITEX licence
-check, PLAN.md Q2): get `roll_video.mp4` from the team and put it in `data/sample_roll/`
-(`sha256sum -c SHA256SUMS` there checks it). Then:
+The live screen plays a bundled simulated roll as the camera. `make assets-check` verifies all five
+bundled videos and the stable model against `data/demo-assets.json`. Then:
 
 1. `store` registers a delivery and its rolls (**Deliveries & rolls**) and prints the QR labels.
 2. `inspector` opens **Inspect a roll**, scans or types the roll code, picks the simulated roll and the
    detector preset (*realistic* makes mistakes to correct; *perfect* reproduces the answer key), and
    presses **Start**. Keys: Space play/pause · J/K next/previous · C confirm · X not a defect · T change type.
-3. At the end of the roll: **Finish roll**, decide every pending defect, **Compute verdict**.
+3. At the end of the roll: **Finish roll**, decide the pending defects (or **Confirm all pending**),
+   **Compute verdict**. Pending defects block the verdict only while they could still change it: when
+   the roll is PASS or FAIL whichever way they are decided, the verdict can be computed and they are
+   recorded as *not reviewed*, with the points range shown on the verdict page and in the report.
 4. `supervisor` records the decision on the verdict page (required for BORDERLINE). Report PDF: en/bn.
 
 Browser test of this whole flow (needs the stack running and Google Chrome):
@@ -86,6 +118,16 @@ make cloud-setup   # create the schema and demo accounts, then verify
 make cloud-run     # run the app against Supabase → http://localhost:3000
 ```
 
+Log in from the terminal as any demo role (the password comes from `.env.cloud`):
+
+```bash
+./scripts/login.sh inspector            # log in and print the account's role and permissions
+./scripts/login.sh admin --permissions  # also list every permission
+```
+
+The session cookie is kept in `/tmp/threadeye_cookies.txt`; reuse it with
+`curl -b /tmp/threadeye_cookies.txt http://127.0.0.1:8099/api/v1/<endpoint>`.
+
 Everything the app records lives in Supabase, including the evidence photos (table
 `threadeye.blobs`), so every teammate sharing the database sees the same data. Only the simulated
 roll's video is read from `data/` on each machine.
@@ -103,6 +145,16 @@ browser sees one origin. Log in with the demo accounts and the password from `.e
 make cloud-upload-video        # once: the sample roll's video into Supabase (served in 3 MB pieces)
 ./scripts/deploy_vercel.sh     # build and deploy both projects (Vercel CLI logged in, uv, .env.cloud)
 ```
+
+The API deployment bundles the stable ONNX model, its CPU runtime and the demo videos. It uses
+Vercel Fluid Compute with Large Functions enabled and a 300-second request limit. Inference runs
+in small request-bound batches; it does not depend on a background thread continuing after a
+response. The fabric videos are simulated; `local_model` performs real trained-model detection.
+
+Use `STAGED=1 ./scripts/deploy_vercel.sh api` to build without moving the production alias. An admin
+can call `POST /api/v1/model/runtime-check` on that deployment to run the installed model on a
+bundled frame and verify its SHA-256 and raw detections before promotion. Activate `local_model`
+in Admin → Detectors after deploying; existing inspections retain their original provider.
 
 ## Architecture
 
@@ -135,6 +187,23 @@ flowchart LR
 - **Swappable AI:** every detector implements `DetectorProvider` (`backend/threadeye/core/providers.py`).
   Only the simulated provider may read the answer key, and import-linter enforces it.
 
+## Evidence Assistant
+
+`threadeye-evidence-assistant/` is a separate technical-review companion. It does not import the inspection
+runtime, access factory data or alter inspection decisions. Its approved corpus is fictional and isolated by
+design.
+
+It provides heading-aware ingestion, local BGE embeddings, PostgreSQL/pgvector keyword and vector retrieval
+with weighted reciprocal-rank fusion, deterministic extractive answers, validated citations and explicit
+abstention. One read-only MCP server exposes four tools over stdio and authenticated localhost Streamable HTTP;
+a local judge UI demonstrates the same controlled evidence path.
+
+The current verification record covers 190 passing tests, real stdio and HTTP MCP calls, and a real
+Chrome/Playwright judge flow. Detailed results and limitations are in
+[the companion README](threadeye-evidence-assistant/README.md),
+[technical evidence](threadeye-evidence-assistant/docs/cloudcamp/TECHNICAL_EVIDENCE.md), and the
+[judge demo guide](threadeye-evidence-assistant/docs/cloudcamp/JUDGE_DEMO.md).
+
 ## Repository
 
 | Path | What |
@@ -143,21 +212,61 @@ flowchart LR
 | `frontend/` | Next.js 16 + TypeScript, next-intl (bn/en), TanStack Query, MSW mocks, Playwright golden path (`e2e/`) |
 | `docs/` | Plan, API contract (`docs/api/openapi.json`), ADRs, ethics, realtime, data contracts |
 | `tools/simulator/` | The team's roll simulator, vendored as-is |
-| `data/sample_roll/` | Simulated sample roll (CSV/JSON in git; the video only after the licence check) |
+| `data/sample_roll/` | Historical simulated test sample, including its video (hidden from the app's roll list) |
+| `data/linescan_roll/`, `data/demo_*_roll/` | Four bundled simulated app videos and their metadata |
+| `data/model/` | Bundled stable ONNX model and its model/test cards |
 | `infra/` | Caddy proxy config |
 | `scripts/` | Offline check, micro-fixture generator |
+| `threadeye-evidence-assistant/` | Isolated synthetic-evidence retrieval, read-only MCP server, local judge UI, tests and CloudCamp evidence pack |
 
 ## Disclosure files
 
 [PROVENANCE.md](PROVENANCE.md) (data & AI) · [TOOLING.md](TOOLING.md) (tools, IDEs, MCP) · [PROMPTS.md](PROMPTS.md) (prompt library)
 
+The Evidence Assistant's submission-facing verification is collected in the
+[CloudCamp evidence pack](threadeye-evidence-assistant/docs/cloudcamp/README.md).
+
 ## Licence
 
 MIT, see [LICENSE](LICENSE). Third-party components keep their own licences (PROVENANCE.md).
 
+## Operations (M4–M6)
 
+- **Daily verification:** a supervisor selects the reference roll, machine, provider and tolerances.
+  Results and history are stored. RED warns on the matching machine's live inspection screen.
+  Optional daily checks need the edge worker; the cloud demo uses the run button.
+- **Cutting:** open a finalized inspection → Cutting sheet → supervisor approves → cutting master
+  acknowledges. The PDF and strip show conservative full-width skip zones, not garment nesting.
+- **Admin:** users and machines persist; buyer-rule saves create new versions. Provider defaults for
+  new inspections are separate on edge and serverless. Optional sample archive is off by default.
+- **Benchmark:** select held-out test datasets/providers; inspect saved results and compare two runs.
+  A test manifest is required. Reviewed-label export does not automatically retrain the model.
 
+Existing Supabase laptop installs need the additive migration once, before restarting the app:
 
-Arin Saha Turja 
+```bash
+make cloud-migrate
+make demo
+```
 
-2021
+Docker applies migrations automatically. Its backend includes ONNX Runtime, vision dependencies and
+ffmpeg. To use the model offline, put the model files in `data/model/`, keep the source video in
+`data/linescan_roll/`, and set `THREADEYE_DETECTOR_PROVIDER=local_model` when starting Compose.
+
+For a clean checkout without third-party video, build the images and generate a synthetic demo source
+inside the offline-capable backend image (the generated data is local, not training):
+
+```bash
+make env
+make build
+docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD:/work" -w /work threadeye-backend:latest \
+  python tools/simulator/make_roll_video.py --source synthetic --roll-length-m 5 --seed 3 --out data/demo_roll
+make up
+```
+
+Current milestone scope: [docs/MILESTONES.md](docs/MILESTONES.md). KPI definitions:
+[docs/KPIS.md](docs/KPIS.md). Presentation preparation: [docs/congress/](docs/congress/).
+
+The local demo launcher also starts the jobs worker and stops API/web/worker process groups together
+on exit. The public Vercel demo does not run that persistent worker. See [docs/VALIDATION.md](docs/VALIDATION.md)
+for the actual checks and the distinction between local implementation and hosted deployment.

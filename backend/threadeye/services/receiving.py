@@ -5,28 +5,35 @@ Every mutation writes an audit row in the same transaction; the caller commits.
 
 from __future__ import annotations
 
+import re
+import tempfile
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from pathlib import Path
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from threadeye.core.scoring.lot import required_sample
-from threadeye.core.scoring.profile import RuleProfile, default_profile, simulator_parity_profile
+from threadeye.core.ids import uuid7
+from threadeye.core.scoring.lot import LotResult, lot_verdict, required_sample
+from threadeye.core.scoring.profile import LotRules, RuleProfile, default_profile, simulator_parity_profile
 from threadeye.db import audit
 from threadeye.db.models import (
     ROLL_CODE_SEQ,
+    Blob,
     Buyer,
     Inspection,
     Lot,
     Machine,
     Roll,
     RuleProfileRow,
+    Setting,
     Supplier,
     User,
 )
+from threadeye.services import datasets
 
 DEFAULT_PROFILE_NAME = "Default 4-point"
 PARITY_PROFILE_NAME = "Simulator parity"
@@ -36,6 +43,13 @@ class ReceivingError(ValueError):
     def __init__(self, status: int, message: str) -> None:
         super().__init__(message)
         self.status = status
+
+
+def lock_lot(db: Session, lot_id: uuid.UUID) -> Lot:
+    lot = db.get(Lot, lot_id, populate_existing=True, with_for_update=True)
+    if lot is None:
+        raise ReceivingError(404, "lot not found")
+    return lot
 
 
 # ------------------------------------------------------------------------------------------- profiles
@@ -74,7 +88,8 @@ def resolve_profile(db: Session, buyer_id: uuid.UUID, profile_id: uuid.UUID | No
 @dataclass(frozen=True)
 class NewLot:
     challan_no: str
-    supplier_id: uuid.UUID
+    supplier_id: uuid.UUID | None
+    supplier_name: str | None
     buyer_id: uuid.UUID
     order_ref: str | None
     fabric_type: str
@@ -87,7 +102,29 @@ class NewLot:
 
 
 def create_lot(db: Session, new: NewLot, actor: User, *, ip: str | None = None) -> Lot:
-    supplier = db.get(Supplier, new.supplier_id)
+    if new.supplier_name is not None:
+        supplier_name = new.supplier_name.strip()
+        if not supplier_name:
+            raise ReceivingError(422, "mill name cannot be blank")
+        supplier = db.scalar(select(Supplier).where(func.lower(Supplier.name) == supplier_name.lower()))
+        if supplier is None:
+            supplier = Supplier(name=supplier_name)
+            db.add(supplier)
+            db.flush()
+            audit.record(
+                db,
+                action="supplier.create",
+                actor_user_id=actor.id,
+                actor_role=actor.role,
+                entity_type="supplier",
+                entity_id=str(supplier.id),
+                after={"name": supplier_name, "country": None},
+                ip=ip,
+            )
+    elif new.supplier_id is not None:
+        supplier = db.get(Supplier, new.supplier_id)
+    else:
+        raise ReceivingError(422, "select a mill or enter a new mill name")
     buyer = db.get(Buyer, new.buyer_id)
     if supplier is None:
         raise ReceivingError(422, "unknown supplier (mill)")
@@ -135,17 +172,31 @@ class NewRoll:
     declared_length_yd: float
     declared_width_in: float
     gsm: float | None
+    id: uuid.UUID | None = None
+    roll_code: str | None = None
 
 
-def next_roll_code(db: Session) -> str:
+def next_roll_code(db: Session, lot: Lot | None = None) -> str:
     n = db.scalar(select(ROLL_CODE_SEQ.next_value()))
     if n is None:
         raise RuntimeError("roll code sequence returned nothing")
-    return f"TE-{int(n):06d}"
+    serial = f"{int(n):06d}"
+    if lot is None:
+        return f"TE-{serial}"
+    supplier = db.get(Supplier, lot.supplier_id)
+    assert supplier is not None
+    mill = re.sub(r"[^A-Z0-9]", "", supplier.name.upper())[:8] or "MILL"
+    challan = re.sub(r"[^A-Z0-9]+", "-", lot.challan_no.upper()).strip("-") or "LOT"
+    challan = challan[: 32 - len(mill) - len(serial) - 2].rstrip("-")
+    return f"{mill}-{challan}-{serial}"
 
 
 def add_rolls(db: Session, lot: Lot, rolls: Sequence[NewRoll], actor: User, *, ip: str | None = None) -> list[Roll]:
+    lot = lock_lot(db, lot.id)
+    check_roll_capacity(db, lot, len(rolls))
     numbers = [r.mill_roll_no.strip() for r in rolls]
+    if any(not number for number in numbers):
+        raise ReceivingError(422, "every roll needs a roll number")
     if len(set(numbers)) != len(numbers):
         raise ReceivingError(409, "the same mill roll number appears twice in this batch")
     clash = db.scalars(select(Roll.mill_roll_no).where(Roll.lot_id == lot.id, Roll.mill_roll_no.in_(numbers))).all()
@@ -154,8 +205,9 @@ def add_rolls(db: Session, lot: Lot, rolls: Sequence[NewRoll], actor: User, *, i
     created = []
     for r, number in zip(rolls, numbers, strict=True):
         roll = Roll(
+            id=r.id or uuid7(),
             lot_id=lot.id,
-            roll_code=next_roll_code(db),
+            roll_code=r.roll_code or next_roll_code(db),
             mill_roll_no=number,
             dye_lot=r.dye_lot,
             declared_length_yd=r.declared_length_yd,
@@ -181,6 +233,120 @@ def add_rolls(db: Session, lot: Lot, rolls: Sequence[NewRoll], actor: User, *, i
 
 def roll_count(db: Session, lot_id: uuid.UUID) -> int:
     return int(db.scalar(select(func.count()).select_from(Roll).where(Roll.lot_id == lot_id)) or 0)
+
+
+def check_roll_capacity(db: Session, lot: Lot, count: int) -> None:
+    if lot.decision in ACCEPTANCE_DECISIONS:
+        raise ReceivingError(409, "this challan has already been accepted")
+    if roll_count(db, lot.id) + count > lot.declared_rolls:
+        raise ReceivingError(409, "the number of rolls would exceed the declared roll count")
+
+
+def update_roll(
+    db: Session,
+    roll_id: uuid.UUID,
+    *,
+    mill_roll_no: str,
+    declared_length_yd: float,
+    declared_width_in: float,
+    dye_lot: str | None,
+    actor: User,
+    ip: str | None = None,
+) -> Roll:
+    roll = db.get(Roll, roll_id)
+    if roll is None:
+        raise ReceivingError(404, "roll not found")
+    lock_lot(db, roll.lot_id)
+    roll = db.get(Roll, roll_id, populate_existing=True, with_for_update=True)
+    assert roll is not None
+    clash = db.scalar(
+        select(Roll.id).where(Roll.lot_id == roll.lot_id, Roll.mill_roll_no == mill_roll_no, Roll.id != roll_id)
+    )
+    if clash is not None:
+        raise ReceivingError(409, f"already registered in this lot: {mill_roll_no}")
+    changes = {
+        "mill_roll_no": mill_roll_no,
+        "declared_length_yd": declared_length_yd,
+        "declared_width_in": declared_width_in,
+        "dye_lot": dye_lot,
+    }
+    before = {key: getattr(roll, key) for key in changes}
+    for key, value in changes.items():
+        setattr(roll, key, value)
+    audit.record(
+        db,
+        action="roll.update",
+        actor_user_id=actor.id,
+        actor_role=actor.role,
+        entity_type="roll",
+        entity_id=str(roll.id),
+        before=before,
+        after=changes,
+        ip=ip,
+    )
+    return roll
+
+
+def delete_lot(db: Session, lot_id: uuid.UUID, actor: User, *, ip: str | None = None) -> None:
+    lot = lock_lot(db, lot_id)
+    # Inspection creation holds the same roll lock when adding history.
+    rolls = list(db.scalars(select(Roll).where(Roll.lot_id == lot.id).order_by(Roll.id).with_for_update()))
+    if rolls and db.scalar(select(Inspection.id).where(Inspection.roll_id.in_([r.id for r in rolls])).limit(1)):
+        raise ReceivingError(409, "This challan cannot be deleted because it has inspection history.")
+
+    root = datasets.upload_root()
+    paths = list((root / ".staging").glob(f"*/{lot.id.hex}"))
+    dataset_ids = {datasets.upload_dataset_id(roll.id) for roll in rolls}
+    registry_keys = [datasets.upload_registry_key(roll.id) for roll in rolls]
+    if registry_keys:
+        registrations = list(db.scalars(select(Setting).where(Setting.key.in_(registry_keys))))
+        for registration in registrations:
+            dataset_id = registration.value.get("dataset")
+            if isinstance(dataset_id, str) and re.fullmatch(r"upload-[0-9a-f]{32}", dataset_id):
+                dataset_ids.add(dataset_id)
+            db.delete(registration)
+        db.flush()
+        shared = db.scalars(
+            select(Setting.value["dataset"].astext).where(
+                Setting.key.startswith("roll-video:"), Setting.value["dataset"].astext.in_(dataset_ids)
+            )
+        )
+        for dataset_id in dataset_ids.difference(shared):
+            db.execute(delete(Blob).where(Blob.key.startswith(f"datasets/{dataset_id}/")))
+            cache = root / dataset_id
+            if cache.is_dir():
+                paths.append(cache)
+    for roll in rolls:
+        db.delete(roll)
+    db.flush()
+    db.delete(lot)
+    audit.record(
+        db,
+        action="lot.delete",
+        actor_user_id=actor.id,
+        actor_role=actor.role,
+        entity_type="lot",
+        entity_id=str(lot.id),
+        before={"challan_no": lot.challan_no, "roll_codes": [roll.roll_code for roll in rolls]},
+        ip=ip,
+    )
+
+    if not paths:
+        db.commit()
+        return
+    # Keep files recoverable until the database deletion commits.
+    with tempfile.TemporaryDirectory(dir=root) as quarantine:
+        moved = []
+        try:
+            for index, original in enumerate(paths):
+                target = Path(quarantine) / str(index)
+                original.rename(target)
+                moved.append((target, original))
+            db.commit()
+        except Exception:
+            for target, original in reversed(moved):
+                target.rename(original)
+            raise
 
 
 @dataclass(frozen=True)
@@ -232,16 +398,131 @@ def mark_labels_printed(db: Session, rolls: Sequence[Roll], actor: User, *, ip: 
     )
 
 
+# ------------------------------------------------------------------------------------------- lot verdict
+ROLL_FAILED_DECISIONS = frozenset({"REJECT", "ACCEPT_WITH_CLAIM"})
+"""A supervisor's roll decisions that count as a failed roll for the lot: accepted with a claim is still a roll
+the mill delivered below standard."""
+LOT_DECISIONS = ("ACCEPT", "ACCEPT_WITH_REJECTS", "REJECT", "INSPECT_ALL")
+ACCEPTANCE_DECISIONS = frozenset({"ACCEPT", "ACCEPT_WITH_REJECTS"})
+
+
+def claim_block_reason(decision: str | None, claim_rolls: int) -> str | None:
+    """A claim needs an explicit delivery disposition and signed roll-level claim evidence."""
+    if decision not in {"ACCEPT_WITH_REJECTS", "REJECT"}:
+        return "finalize the delivery as accept with rejects or reject before creating a claim pack"
+    if not claim_rolls:
+        return "no roll has a QC decision to reject or accept with claim: nothing to claim"
+    return None
+
+
+def roll_verdict(insp: Inspection) -> str | None:
+    """PASS | FAIL | BORDERLINE of a finalized inspection: the supervisor's decision when there is one."""
+    if insp.final_verdict:
+        return "FAIL" if insp.final_verdict in ROLL_FAILED_DECISIONS else "PASS"
+    return insp.system_verdict
+
+
+@dataclass(frozen=True)
+class LotRoll:
+    roll: Roll
+    inspection: Inspection | None
+    """The roll's latest finalized inspection."""
+    verdict: str | None
+
+
+@dataclass(frozen=True)
+class LotSummary:
+    result: LotResult
+    total_rolls: int
+    rules: LotRules
+    rolls: list[LotRoll]
+
+
+def lot_summary(db: Session, lot: Lot) -> LotSummary:
+    """The lot verdict from the verdicts of its rolls (each roll's latest finalized inspection), under the lot's
+    rule profile. The delivery counts as many rolls as declared, or as registered if more."""
+    rolls = list(db.scalars(select(Roll).where(Roll.lot_id == lot.id).order_by(Roll.roll_code)))
+    latest: dict[uuid.UUID, Inspection] = {}
+    if rolls:
+        done = db.scalars(
+            select(Inspection)
+            .where(Inspection.roll_id.in_([r.id for r in rolls]), Inspection.finalized_at.is_not(None))
+            .order_by(Inspection.finalized_at, Inspection.id)
+        )
+        for insp in done:
+            latest[insp.roll_id] = insp
+    items = [LotRoll(r, latest.get(r.id), roll_verdict(latest[r.id]) if r.id in latest else None) for r in rolls]
+    row = db.get(RuleProfileRow, lot.rule_profile_id)
+    rules = profile_of(row).lot if row else default_profile().lot
+    total = max(lot.declared_rolls, len(rolls))
+    result = lot_verdict(total, [i.verdict for i in items if i.verdict], rules)
+    return LotSummary(result, total, rules, items)
+
+
+def decide_lot(db: Session, lot: Lot, decision: str, reason: str, actor: User, *, ip: str | None = None) -> LotSummary:
+    """Record a delivery decision together with the computed verdict at the time."""
+    if decision not in LOT_DECISIONS:
+        raise ReceivingError(422, f"unknown lot decision {decision!r}")
+    lot = lock_lot(db, lot.id)
+    if lot.decision == decision and lot.decision_reason == reason:
+        return lot_summary(db, lot)
+    # Inspect-all requests direct the work before final disposition.
+    if lot.decision and lot.decision != "INSPECT_ALL":
+        raise ReceivingError(409, "The final challan decision has already been recorded.")
+    if lot.decision == decision == "INSPECT_ALL":
+        raise ReceivingError(409, "A full inspection has already been requested.")
+    summary = lot_summary(db, lot)
+    if decision in ACCEPTANCE_DECISIONS and (
+        len(summary.rolls) < lot.declared_rolls
+        or any(not item.inspection or not item.inspection.final_verdict for item in summary.rolls)
+    ):
+        raise ReceivingError(409, "Record a Supervisor decision for every roll before accepting this challan.")
+    if summary.result.status == "PENDING_SAMPLE":
+        raise ReceivingError(
+            409, f"inspect the sample first: {summary.result.inspected} of {summary.result.required_sample} rolls"
+        )
+    before = {"decision": lot.decision, "lot_verdict": lot.lot_verdict}
+    lot.decision = decision
+    lot.decision_reason = reason
+    lot.decision_by = actor.id
+    lot.decision_at = datetime.now(UTC)
+    lot.lot_verdict = summary.result.status
+    audit.record(
+        db,
+        action="lot.decision",
+        actor_user_id=actor.id,
+        actor_role=actor.role,
+        entity_type="lot",
+        entity_id=str(lot.id),
+        before=before,
+        after={
+            "decision": decision,
+            "reason": reason,
+            "lot_verdict": summary.result.status,
+            "inspected": summary.result.inspected,
+            "failed": summary.result.failed,
+        },
+        ip=ip,
+    )
+    return summary
+
+
 # ------------------------------------------------------------------------------------------- seed
 SAMPLE_SUPPLIERS = (
     ("Sample Mill A, Shaoxing (fictional)", "China"),
     ("Sample Mill B, Narayanganj (fictional)", "Bangladesh"),
 )
+COMMON_SUPPLIERS = (
+    ("Envoy Textiles Limited", "Bangladesh"),
+    ("DBL Textiles Limited", "Bangladesh"),
+    ("Hengli Textile", "China"),
+    ("Weiqiao Textile Company Limited", "China"),
+)
 SAMPLE_BUYERS = ("Sample Buyer (fictional brand)",)
 
 
 def seed_sample_data(db: Session) -> list[str]:
-    """Rule profiles, one machine and clearly fictional mills/buyers. Safe to run again."""
+    """Seed rule profiles, sample records, and a small common-mill directory. Safe to run again."""
     created: list[str] = []
     for profile in (default_profile(), simulator_parity_profile()):
         if not db.scalar(select(RuleProfileRow.id).where(RuleProfileRow.name == profile.name)):
@@ -261,6 +542,10 @@ def seed_sample_data(db: Session) -> list[str]:
     for name, country in SAMPLE_SUPPLIERS:
         if not db.scalar(select(Supplier.id).where(Supplier.name == name)):
             db.add(Supplier(name=name, country=country, is_sample_data=True))
+            created.append(f"supplier:{name}")
+    for name, country in COMMON_SUPPLIERS:
+        if not db.scalar(select(Supplier.id).where(func.lower(Supplier.name) == name.lower())):
+            db.add(Supplier(name=name, country=country))
             created.append(f"supplier:{name}")
     for name in SAMPLE_BUYERS:
         if not db.scalar(select(Buyer.id).where(Buyer.name == name)):

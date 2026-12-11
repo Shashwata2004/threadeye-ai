@@ -11,6 +11,7 @@ export type Health = components["schemas"]["HealthOut"];
 export type ProviderAvailability = components["schemas"]["ProviderAvailabilityOut"];
 export type AuditEntry = components["schemas"]["AuditEntryOut"];
 export type AuditVerify = components["schemas"]["AuditVerifyOut"];
+export type ModelEvaluation = components["schemas"]["ModelEvaluationOut"];
 export type Role = Me["role"];
 
 export class ApiError extends Error {
@@ -26,6 +27,8 @@ export function hasPerm(me: Me | null | undefined, perm: string): boolean {
   return !!me && me.permissions.includes(perm);
 }
 export type Lot = components["schemas"]["LotOut"];
+export type LotVerdict = components["schemas"]["LotVerdictOut"];
+export type MillScorecard = components["schemas"]["MillScorecard"];
 export type Roll = components["schemas"]["RollOut"];
 export type RollCreate = components["schemas"]["RollCreate"];
 export type Inspection = components["schemas"]["InspectionSnapshot"];
@@ -68,5 +71,12 @@ export const REJECT_REASONS = [
 
 /** A fresh key per user action: a retried request with the same key is applied once. */
 export function idempotencyKey(): string {
-  return crypto.randomUUID();
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+
+  // Edge deployments may serve the app over HTTP on the local network.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }

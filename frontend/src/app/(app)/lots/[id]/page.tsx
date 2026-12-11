@@ -4,148 +4,147 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useState, type ClipboardEvent } from "react";
+import { Fragment, useState } from "react";
 import { SampleBadge } from "@/components/badges";
 import { Button, inputClass } from "@/components/form";
-import { api, hasPerm } from "@/lib/api/client";
-import { errorDetail, useInspections, useLot, useLotRolls, useMe, useSampling } from "@/lib/api/hooks";
+import { ClaimPackButton } from "@/components/ClaimPackButton";
+import { EditRollForm, RollFieldSuggestions, RollRegistration } from "@/components/RollRegistration";
+import { api, hasPerm, type LotVerdict } from "@/lib/api/client";
+import { errorDetail, useInspections, useLot, useLotRolls, useLotVerdict, useMe, useSampling } from "@/lib/api/hooks";
 
-type Row = { mill_roll_no: string; declared_length_yd: string; declared_width_in: string; dye_lot: string };
-const blank = (): Row => ({ mill_roll_no: "", declared_length_yd: "", declared_width_in: "", dye_lot: "" });
+const VERDICT_STYLE: Record<string, string> = {
+  PENDING_SAMPLE: "te-lot-verdict--pending",
+  ACCEPT: "te-lot-verdict--accept",
+  ACCEPT_WITH_REJECTS: "te-lot-verdict--review",
+  HOLD_INSPECT_ALL: "te-lot-verdict--hold",
+  REJECT: "te-lot-verdict--reject",
+};
+const LOT_DECISIONS = ["ACCEPT", "ACCEPT_WITH_REJECTS", "REJECT", "INSPECT_ALL"] as const;
+const isAcceptance = (decision: string) => decision === "ACCEPT" || decision === "ACCEPT_WITH_REJECTS";
 
-function AddRolls({ lotId, onSaved }: { lotId: string; onSaved: () => void }) {
-  const t = useTranslations("lots");
-  const [rows, setRows] = useState<Row[]>([blank(), blank(), blank()]);
-  const [error, setError] = useState<string | null>(null);
+/** The lot verdict from the rolls inspected so far, and the supervisor's decision on the delivery. */
+function LotVerdictCard({ lotId, verdict: v, canDecide, canClaim }: {
+  lotId: string; verdict?: LotVerdict; canDecide: boolean; canClaim: boolean;
+}) {
+  const t = useTranslations("lotVerdict");
+  const format = useFormatter();
+  const queryClient = useQueryClient();
+  const [decision, setDecision] = useState<(typeof LOT_DECISIONS)[number] | "">("");
+  const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!v) return null;
+  const d = v.decision;
+  const inspectionRequested = d?.decision === "INSPECT_ALL";
+  const canRecord = canDecide && (!d || inspectionRequested);
+  const allDecided = v.rolls.length >= v.total_rolls && v.rolls.every((roll) => !!roll.final_verdict);
 
-  const update = (i: number, k: keyof Row, v: string) =>
-    setRows((rs) => rs.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
-
-  // Paste from Excel/Sheets: tab-separated columns, one roll per line.
-  function onPaste(e: ClipboardEvent<HTMLInputElement>, start: number) {
-    const text = e.clipboardData.getData("text");
-    if (!text.includes("\t") && !text.includes("\n")) return;
-    e.preventDefault();
-    const parsed = text
-      .trim()
-      .split(/\r?\n/)
-      .map((line) => line.split("\t"))
-      .map(([no = "", yd = "", w = "", dl = ""]) => ({
-        mill_roll_no: no.trim(),
-        declared_length_yd: yd.trim(),
-        declared_width_in: w.trim(),
-        dye_lot: dl.trim(),
-      }));
-    setRows((rs) => [...rs.slice(0, start), ...parsed, ...rs.slice(start + parsed.length)]);
-  }
-
-  async function save() {
-    const filled = rows.filter((r) => r.mill_roll_no.trim());
-    if (!filled.length) return;
+  async function record() {
+    if (busy || !canRecord || !decision || (isAcceptance(decision) && !allDecided)) return;
     setBusy(true);
     setError(null);
-    const { data, error: err } = await api.POST("/api/v1/lots/{lot_id}/rolls", {
-      params: { path: { lot_id: lotId } },
-      body: {
-        rolls: filled.map((r) => ({
-          mill_roll_no: r.mill_roll_no.trim(),
-          declared_length_yd: Number(r.declared_length_yd),
-          declared_width_in: Number(r.declared_width_in),
-          dye_lot: r.dye_lot.trim() || null,
-        })),
-      },
-    });
-    setBusy(false);
-    if (!data) {
-      setError(t("errorGeneric", { detail: errorDetail(err) }));
-      return;
+    try {
+      const { data, error: err, response } = await api.POST("/api/v1/lots/{lot_id}/decision", {
+        params: { path: { lot_id: lotId } },
+        body: { decision, reason: reason.trim() },
+      });
+      if (!data) {
+        setError(errorDetail(err, response.status));
+        if (response.status === 409) await queryClient.invalidateQueries({ queryKey: ["lot-verdict", lotId] });
+        return;
+      }
+      queryClient.setQueryData(["lot-verdict", lotId], data);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["lot", lotId] }),
+        queryClient.invalidateQueries({ queryKey: ["scorecards"] }),
+      ]);
+      setDecision("");
+      setReason("");
+    } catch {
+      setError(t("saveFailed"));
+    } finally {
+      setBusy(false);
     }
-    setRows([blank(), blank(), blank()]);
-    onSaved();
   }
 
+  const displayedStatus = d
+    ? d.decision === "INSPECT_ALL" ? "HOLD_INSPECT_ALL" : d.decision
+    : v.status;
+  const displayedLabel = d ? t(`decisions.${d.decision}`) : t(`status.${v.status}`);
   return (
-    <section className="space-y-3 rounded-lg border border-slate-200 bg-white p-4">
-      <h2 className="font-semibold">{t("addRolls")}</h2>
-      <p className="text-xs text-slate-500">{t("pasteHint")}</p>
-      <div className="overflow-x-auto">
-        <table className="min-w-full text-sm">
-          <thead className="text-left text-slate-600">
-            <tr>
-              <th className="pr-2">{t("millRollNo")}</th>
-              <th className="pr-2">{t("lengthYd")}</th>
-              <th className="pr-2">{t("widthIn")}</th>
-              <th className="pr-2">{t("dyeLot")}</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r, i) => (
-              <tr key={i}>
-                <td className="pr-2">
-                  <input
-                    value={r.mill_roll_no}
-                    onChange={(e) => update(i, "mill_roll_no", e.target.value)}
-                    onPaste={(e) => onPaste(e, i)}
-                    className={inputClass}
-                  />
-                </td>
-                <td className="pr-2">
-                  <input
-                    type="number"
-                    min={0.01}
-                    step="0.01"
-                    required={!!r.mill_roll_no}
-                    value={r.declared_length_yd}
-                    onChange={(e) => update(i, "declared_length_yd", e.target.value)}
-                    className={inputClass}
-                  />
-                </td>
-                <td className="pr-2">
-                  <input
-                    type="number"
-                    min={0.01}
-                    step="0.01"
-                    required={!!r.mill_roll_no}
-                    value={r.declared_width_in}
-                    onChange={(e) => update(i, "declared_width_in", e.target.value)}
-                    className={inputClass}
-                  />
-                </td>
-                <td className="pr-2">
-                  <input
-                    value={r.dye_lot}
-                    onChange={(e) => update(i, "dye_lot", e.target.value)}
-                    className={inputClass}
-                  />
-                </td>
-                <td>
-                  <button
-                    type="button"
-                    onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}
-                    className="text-xs text-slate-500 hover:text-red-700"
-                  >
-                    {t("removeRow")}
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+    <section className={`te-lot-verdict space-y-4 rounded-lg border p-4 sm:p-5 ${VERDICT_STYLE[displayedStatus] ?? ""}`} data-testid="lot-verdict">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-semibold">{t("title")}</h2>
+        <span className="te-lot-verdict-status rounded-full px-3 py-1 text-sm font-semibold" data-testid="lot-verdict-status">
+          {displayedLabel}
+        </span>
       </div>
-      {error && (
-        <p role="alert" className="text-sm text-red-700">
-          {error}
-        </p>
+      <p className="text-sm">
+        {t("summary", {
+          inspected: v.inspected,
+          total: v.total_rolls,
+          required: v.required_sample,
+          failed: v.failed,
+          pct: v.fail_pct,
+        })}
+      </p>
+      <p className="text-sm text-(--te-ink-soft)">
+        {t("rules", { hold: v.rules.hold_if_fail_pct_over, reject: v.rules.reject_if_fail_pct_over })}
+      </p>
+      {canClaim && (
+        <div className="flex flex-wrap items-center gap-2">
+          <ClaimPackButton lotId={lotId} disabled={!v.claim_eligible} testId="lot-claim-pack"/>
+          <span className="text-xs opacity-80">{t("claimPackHint")}</span>
+        </div>
       )}
-      <div className="flex gap-3">
-        <Button variant="secondary" onClick={() => setRows((rs) => [...rs, blank()])}>
-          {t("addRow")}
-        </Button>
-        <Button onClick={save} disabled={busy}>
-          {busy ? t("saving") : t("saveRolls")}
-        </Button>
+      <div id="lot-decision" className="te-lot-decision scroll-mt-6 space-y-2 rounded-md border p-4">
+        <h3 className="text-sm font-semibold">{t("decisionTitle")}</h3>
+        <p className="text-sm text-(--te-ink-soft)">{t("finalDecisionHint")}</p>
+        {d ? (
+          <p className="text-sm" data-testid="lot-decision">
+            <span className="font-semibold">{t(`decisions.${d.decision}`)}</span>
+            {" — "}
+            {d.decided_by ?? ""}
+            {d.decided_at && `, ${format.dateTime(new Date(d.decided_at), { dateStyle: "medium", timeStyle: "short" })}`}
+            {d.lot_verdict && ` · ${t("decidedOn", { verdict: t(`status.${d.lot_verdict}`) })}`}
+            {d.reason && <span className="block text-(--te-ink-soft)">“{d.reason}”</span>}
+            {!inspectionRequested && <span className="block text-(--te-ink-soft)">{t("decisionFinal")}</span>}
+          </p>
+        ) : (
+          <p className="text-sm text-(--te-ink-soft)">{v.status === "PENDING_SAMPLE" ? t("waitSample") : t("noDecision")}</p>
+        )}
+        {canRecord && !allDecided && <p className="text-sm text-(--te-ink-soft)">{t("waitRollDecisions")}</p>}
+        {canRecord && v.status !== "PENDING_SAMPLE" && (
+          <div className="mt-2 flex flex-wrap items-end gap-2">
+            <select
+              value={decision}
+              onChange={(e) => setDecision(e.target.value as typeof decision)}
+              className={inputClass}
+              aria-label={t("decisionTitle")}
+              data-testid="lot-decision-choice"
+            >
+              <option value="">—</option>
+              {LOT_DECISIONS.filter((x) => !inspectionRequested || x !== "INSPECT_ALL").map((x) => (
+                <option key={x} value={x} disabled={isAcceptance(x) && !allDecided}>
+                  {t(`decisions.${x}`)}
+                </option>
+              ))}
+            </select>
+            <input
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder={t("reasonHint")}
+              aria-label={t("reason")}
+              className={`${inputClass} min-w-64 flex-1`}
+              data-testid="lot-decision-reason"
+              maxLength={1000}
+            />
+            <Button onClick={() => void record()} disabled={busy || !decision || reason.trim().length < 3 || (isAcceptance(decision) && !allDecided)}>
+              {t("record")}
+            </Button>
+          </div>
+        )}
+        {error && <p role="alert" className="mt-1 text-sm text-red-700">{error}</p>}
       </div>
     </section>
   );
@@ -160,14 +159,16 @@ export default function LotDetailPage() {
   const { data: lot, isLoading } = useLot(id);
   const { data: rolls } = useLotRolls(id);
   const { data: sampling } = useSampling(id);
+  const { data: verdict } = useLotVerdict(id);
   const { data: inspections } = useInspections({ limit: 500 });
+  const [editing, setEditing] = useState<string | null>(null);
   // Latest inspection per roll (the list is newest first).
   const latest = new Map<string, NonNullable<typeof inspections>[number]>();
   for (const i of inspections ?? []) if (!latest.has(i.roll_id)) latest.set(i.roll_id, i);
 
   const refresh = () =>
     Promise.all(
-      [["lot", id], ["lot-rolls", id], ["lot-sampling", id], ["lots"]].map((queryKey) =>
+      [["lot", id], ["lot-rolls", id], ["lot-sampling", id], ["lot-verdict", id], ["lots"], ["registration-suggestions"]].map((queryKey) =>
         queryClient.invalidateQueries({ queryKey }),
       ),
     );
@@ -209,6 +210,8 @@ export default function LotDetailPage() {
         )}
       </div>
 
+      <LotVerdictCard lotId={lot.id} verdict={verdict} canDecide={hasPerm(me, "verdict.decide")} canClaim={hasPerm(me, "claims.write")} />
+
       {sampling && (
         <section className="rounded-lg border border-teal-200 bg-teal-50 p-4" data-testid="sampling">
           <h2 className="font-semibold text-teal-900">{t("lots.sampling")}</h2>
@@ -238,53 +241,72 @@ export default function LotDetailPage() {
                 <th className="px-3 py-2">{t("lots.status")}</th>
                 <th className="px-3 py-2">{t("lots.label")}</th>
                 <th className="px-3 py-2">{t("lots.inspection")}</th>
+                <th scope="col" className="px-3 py-2">{t("lots.supervisorDecision")}</th>
+                {canWriteRolls && <th scope="col" className="px-3 py-2">{t("lots.actions")}</th>}
               </tr>
             </thead>
             <tbody>
               {rolls.map((r) => (
-                <tr key={r.id} className="border-t border-slate-100">
-                  <td className="px-3 py-2 font-mono font-semibold">{r.roll_code}</td>
-                  <td className="px-3 py-2">{r.mill_roll_no}</td>
-                  <td className="px-3 py-2 font-mono">{r.declared_length_yd}</td>
-                  <td className="px-3 py-2 font-mono">{r.declared_width_in}</td>
-                  <td className="px-3 py-2">{r.dye_lot ?? t("common.dash")}</td>
-                  <td className="px-3 py-2">{t(`status.${r.status}`)}</td>
-                  <td className="px-3 py-2">
-                    {canPrint ? (
-                      <button
-                        type="button"
-                        onClick={() => openPdf(`/api/v1/rolls/${r.id}/label.pdf`)}
-                        className="text-brand-blue hover:underline"
-                      >
-                        {t("lots.labelPrint")}
-                      </button>
-                    ) : null}
-                    {r.label_printed_at && <span className="ml-2 text-xs text-teal-700">✓ {t("lots.labelPrinted")}</span>}
-                  </td>
-                  <td className="px-3 py-2">
-                    {(() => {
-                      const i = latest.get(r.id);
-                      if (!i) return t("common.dash");
-                      const open = ["created", "running", "paused", "interrupted"].includes(i.status);
-                      return (
-                        <Link
-                          href={open ? `/inspect/${i.id}` : `/inspections/${i.id}`}
+                <Fragment key={r.id}>
+                  <tr className="border-t border-slate-100">
+                    <td className="px-3 py-2 font-mono font-semibold">{r.roll_code}</td>
+                    <td className="px-3 py-2">{r.mill_roll_no}</td>
+                    <td className="px-3 py-2 font-mono">{r.declared_length_yd}</td>
+                    <td className="px-3 py-2 font-mono">{r.declared_width_in}</td>
+                    <td className="px-3 py-2">{r.dye_lot ?? t("common.dash")}</td>
+                    <td className="px-3 py-2">{t(`status.${r.status}`)}</td>
+                    <td className="px-3 py-2">
+                      {canPrint ? (
+                        <button
+                          type="button"
+                          onClick={() => openPdf(`/api/v1/rolls/${r.id}/label.pdf`)}
                           className="text-brand-blue hover:underline"
                         >
-                          {i.system_verdict ? t(`verdicts.${i.system_verdict}`) : t(`istatus.${i.status}`)}
-                          {i.points_per_100 !== null && i.points_per_100 !== undefined && ` · ${i.points_per_100.toFixed(2)}`}
-                        </Link>
-                      );
-                    })()}
-                  </td>
-                </tr>
+                          {t("lots.labelPrint")}
+                        </button>
+                      ) : null}
+                      {r.label_printed_at && <span className="ml-2 text-xs text-teal-700">✓ {t("lots.labelPrinted")}</span>}
+                    </td>
+                    <td className="px-3 py-2">
+                      {(() => {
+                        const i = latest.get(r.id);
+                        if (!i) return t("common.dash");
+                        const open = ["created", "running", "paused", "interrupted"].includes(i.status);
+                        return (
+                          <Link
+                            href={open ? `/inspect/${i.id}` : `/inspections/${i.id}`}
+                            className="text-brand-blue hover:underline"
+                          >
+                            {i.system_verdict ? t(`verdicts.${i.system_verdict}`) : t(`istatus.${i.status}`)}
+                            {i.points_per_100 !== null && i.points_per_100 !== undefined && ` · ${i.points_per_100.toFixed(2)}`}
+                          </Link>
+                        );
+                      })()}
+                    </td>
+                    <td className="px-3 py-2">
+                      {r.supervisor_decision ? t(`verdicts.${r.supervisor_decision}`) : t("common.dash")}
+                    </td>
+                    {canWriteRolls && <td className="px-3 py-2">
+                      <Button variant="secondary" onClick={() => setEditing(r.id)}>{t("lots.editRoll")}</Button>
+                    </td>}
+                  </tr>
+                  {canWriteRolls && editing === r.id && <tr className="border-t border-slate-100 bg-slate-50">
+                    <td colSpan={10} className="px-3 py-3">
+                      <EditRollForm roll={r} onSaved={refresh} onCancel={() => setEditing(null)} />
+                    </td>
+                  </tr>}
+                </Fragment>
               ))}
             </tbody>
           </table>
         )}
       </section>
 
-      {canWriteRolls && <AddRolls lotId={lot.id} onSaved={refresh} />}
+      {canWriteRolls && <RollFieldSuggestions />}
+      {canWriteRolls && !isAcceptance(verdict?.decision?.decision ?? "") && (
+        <RollRegistration lotId={lot.id} declared={lot.declared_rolls} registered={lot.rolls_registered}
+          allowVideos={process.env.NEXT_PUBLIC_ROLL_VIDEO_UPLOADS !== "false"} onSaved={refresh} />
+      )}
     </div>
   );
 }

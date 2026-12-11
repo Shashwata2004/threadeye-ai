@@ -6,24 +6,30 @@ Every command takes a row lock on the inspection and commits once.
 
 from __future__ import annotations
 
+import hashlib
+import io
 import re
 import time
 import uuid
+import zipfile
+from collections import Counter
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from threadeye.api.deps import client_ip, current_session_id, idempotency_key, require
-from threadeye.api.errors import NOT_IMPLEMENTED_RESPONSE, not_implemented
 from threadeye.api.schemas.events import Actor, EventEnvelope, EventsPage
 from threadeye.api.schemas.inspection import (
     AdvanceIn,
     AdvanceOut,
     ConfirmIn,
+    ConfirmPendingIn,
+    ConfirmPendingOut,
     DatasetOut,
     DecisionIn,
     DefectOut,
@@ -42,22 +48,28 @@ from threadeye.api.schemas.inspection import (
     ScoreSummary,
     TrackOut,
 )
+from threadeye.core.runner import RunnerEvent
+from threadeye.db import audit
 from threadeye.db.models import (
     Buyer,
+    CuttingPlan,
     DefectRow,
     Inspection,
     InspectionEvent,
     Lot,
+    OperationRun,
     Roll,
     RuleProfileRow,
     Supplier,
     User,
 )
 from threadeye.db.session import get_db, get_sessionmaker
+from threadeye.reports.claim_letter import ClaimData, ClaimRoll, build_claim_letter
 from threadeye.reports.roll_report import build_roll_report
 from threadeye.security.rbac import Perm
-from threadeye.services import datasets, evidence, live, storage
-from threadeye.services.inspection_store import events_after
+from threadeye.services import datasets, evidence, live, receiving, storage
+from threadeye.services.inspection_store import append_events, events_after
+from threadeye.settings import get_settings
 
 router = APIRouter(tags=["inspections"])
 defects_router = APIRouter(tags=["defects"])
@@ -105,29 +117,72 @@ def _video(db: Session, info: datasets.DatasetInfo) -> tuple[str | None, str | N
     url = f"/api/v1/datasets/{info.id}/video"
     if info.video_file:
         return url, info.video_type
-    if storage.blob_size(db, storage.video_key(info.id)):
+    if info.shared_video_bytes or storage.blob_size(db, storage.video_key(info.id)):
         return url, "video/mp4"
     return None, None
 
 
 # ------------------------------------------------------------------------------------------ views
+def _latest_payload(insp: Inspection, type_: str) -> Any:
+    return (
+        select(InspectionEvent.payload)
+        .where(InspectionEvent.inspection_id == insp.id, InspectionEvent.type == type_)
+        .order_by(InspectionEvent.seq.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+
+
 def _snapshot(db: Session, insp: Inspection, session_id: uuid.UUID | None) -> InspectionSnapshot:
-    roll = db.get(Roll, insp.roll_id)
-    assert roll
-    lot = db.get(Lot, roll.lot_id)
-    assert lot
-    supplier, buyer = db.get(Supplier, lot.supplier_id), db.get(Buyer, lot.buyer_id)
-    profile = db.get(RuleProfileRow, insp.rule_profile_id)
-    inspector = db.get(User, insp.inspector_id) if insp.inspector_id else None
-    decider = db.get(User, insp.decision_by) if insp.decision_by else None
+    # Everything the snapshot shows in ONE query: on a remote database each round trip costs
+    # 0.1-0.5 s, and this is read after every command.
+    inspector_u, decider_u = aliased(User), aliased(User)
+    row = db.execute(
+        select(
+            Roll,
+            Lot,
+            Supplier,
+            Buyer,
+            RuleProfileRow,
+            inspector_u.display_name,
+            decider_u.display_name,
+            _latest_payload(insp, "score.updated"),
+            _latest_payload(insp, "verdict.computed"),
+        )
+        .join(Lot, Lot.id == Roll.lot_id)
+        .outerjoin(Supplier, Supplier.id == Lot.supplier_id)
+        .outerjoin(Buyer, Buyer.id == Lot.buyer_id)
+        .outerjoin(RuleProfileRow, RuleProfileRow.id == insp.rule_profile_id)
+        .outerjoin(inspector_u, inspector_u.id == insp.inspector_id)
+        .outerjoin(decider_u, decider_u.id == insp.decision_by)
+        .where(Roll.id == insp.roll_id)
+    ).one()
+    roll, lot, supplier, buyer, profile, inspector_name, decider_name, score, verdict = row
+    verdict = (verdict or {}) if insp.finalized_at else {}
     info = _dataset(insp)
     track = datasets.track_source(info).track() if info else []
     cp = insp.checkpoint_frame
-    score = live.latest_score(db, insp)
     status_now = live.effective_status(insp)
     holds = live.holds_lease(insp, session_id)
     snap = insp.provider_snapshot
     return InspectionSnapshot(
+        measured_length_yd=insp.measured_length_yd,
+        measured_width_in=insp.measured_width_in,
+        measurement_checks={
+            "width_delta_in": round(insp.measured_width_in - roll.declared_width_in, 3)
+            if insp.measured_width_in
+            else None,
+            "width_within_tolerance": abs(insp.measured_width_in - roll.declared_width_in)
+            <= float((profile.rules.get("width_check") or {}).get("tolerance_in", 0.5))
+            if insp.measured_width_in and profile
+            else None,
+            "length_reference_yd": info.roll_length_yd if info else roll.declared_length_yd,
+            "length_delta_yd": round(
+                insp.measured_length_yd - (info.roll_length_yd if info else roll.declared_length_yd), 3
+            )
+            if insp.measured_length_yd
+            else None,
+        },
         id=insp.id,
         roll_id=insp.roll_id,
         roll_code=roll.roll_code,
@@ -152,10 +207,13 @@ def _snapshot(db: Session, insp: Inspection, session_id: uuid.UUID | None) -> In
         points_total=insp.points_total,
         points_per_100=insp.points_per_100,
         yards_inspected=insp.yards_inspected,
+        unreviewed=int(verdict.get("unreviewed") or 0),
+        points_if_all_confirmed=verdict.get("points_if_all_confirmed"),
+        verdict_cells=verdict.get("cells"),
         decision_reason=insp.decision_reason,
-        decision_by=decider.display_name if decider else None,
+        decision_by=decider_name,
         decision_at=insp.decision_at,
-        inspector=inspector.display_name if inspector else None,
+        inspector=inspector_name,
         dataset_id=insp.dataset_id,
         frame_count=len(track),
         roll=RollContext(
@@ -171,6 +229,7 @@ def _snapshot(db: Session, insp: Inspection, session_id: uuid.UUID | None) -> In
             rule_profile=f"{profile.name} v{profile.version}" if profile else "",
             threshold_per_100=float(profile.rules.get("threshold_per_100", 40.0)) if profile else 40.0,
         ),
+        model_outdated=live.model_outdated(insp),
     )
 
 
@@ -265,7 +324,7 @@ def list_datasets(db: Session = Depends(get_db)) -> list[DatasetOut]:
         200: {"content": {"video/webm": {}, "video/mp4": {}}, "description": "Roll video"},
         206: {"description": "Part of the roll video (Range requests)"},
     },
-    description="The roll video. Range requests are supported; from Supabase it comes in pieces of at most 3 MB.",
+    description="The roll video. Range requests are supported; serverless responses are capped at 3 MB.",
 )
 def dataset_video(
     dataset_id: str, range_header: str | None = Header(None, alias="Range"), db: Session = Depends(get_db)
@@ -275,10 +334,13 @@ def dataset_video(
     except datasets.DatasetNotFound as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no such roll") from exc
     cache = {"Cache-Control": "private, max-age=3600"}
-    if info.video_path is not None:
-        return FileResponse(info.video_path, media_type=info.video_type, headers=cache)
+    local_video = info.video_path
+    if local_video is not None and not get_settings().is_serverless:
+        return FileResponse(local_video, media_type=info.video_type, headers=cache)
     key = storage.video_key(info.id)
-    total = storage.blob_size(db, key)
+    total = (
+        local_video.stat().st_size if local_video is not None else info.shared_video_bytes or storage.blob_size(db, key)
+    )
     if not total:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "this roll has no video")
     start, end = 0, total - 1
@@ -291,11 +353,18 @@ def dataset_video(
     if start >= total:
         return Response(status_code=416, headers={"Content-Range": f"bytes */{total}"})
     end = min(end, total - 1, start + VIDEO_CHUNK - 1)
-    data = storage.read_range(db, key, start, end - start + 1)
+    if local_video is not None:
+        with local_video.open("rb") as video:
+            video.seek(start)
+            data = video.read(end - start + 1)
+    elif info.shared_video_bytes:
+        data = storage.read_video_parts_range(db, info.id, start, end - start + 1)
+    else:
+        data = storage.read_range(db, key, start, end - start + 1)
     return Response(
         data,
         status_code=206,
-        media_type="video/mp4",
+        media_type=info.video_type or "video/mp4",
         headers={**cache, "Accept-Ranges": "bytes", "Content-Range": f"bytes {start}-{end}/{total}"},
     )
 
@@ -305,10 +374,17 @@ def dataset_video(
 def list_inspections(
     roll_id: uuid.UUID | None = None,
     open_only: bool = False,
+    include_archived: bool = False,
     limit: int = Query(100, ge=1, le=500),
     db: Session = Depends(get_db),
 ) -> list[InspectionListItem]:
-    q = select(Inspection, Roll.roll_code).join(Roll, Roll.id == Inspection.roll_id)
+    q = (
+        select(Inspection, Roll.roll_code, CuttingPlan)
+        .join(Roll, Roll.id == Inspection.roll_id)
+        .outerjoin(CuttingPlan, CuttingPlan.inspection_id == Inspection.id)
+    )
+    if not include_archived:
+        q = q.join(Lot, Lot.id == Roll.lot_id).where(Lot.status != "archived")
     if roll_id:
         q = q.where(Inspection.roll_id == roll_id)
     if open_only:
@@ -330,8 +406,20 @@ def list_inspections(
             created_at=i.created_at,
             inspector=names.get(i.inspector_id) if i.inspector_id else None,
             is_simulated=i.is_simulated,
+            model_outdated=live.model_outdated(i),
+            cutting_status=(
+                "not_ready"
+                if i.finalized_at is None
+                else "not_issued"
+                if plan is None
+                else "acknowledged"
+                if plan.acknowledged_at
+                else "approved"
+                if plan.approved_at
+                else "draft"
+            ),
         )
-        for i, code in rows
+        for i, code, plan in rows
     ]
 
 
@@ -339,7 +427,7 @@ def list_inspections(
     "/inspections",
     response_model=InspectionSnapshot,
     status_code=status.HTTP_201_CREATED,
-    description="Load a roll on a machine. 409 (with `inspection_id`) if the roll already has an open inspection.",
+    description="Load a roll on a machine. With no source, use the roll's registered demo video.",
 )
 def create_inspection(
     body: InspectionCreate,
@@ -353,8 +441,9 @@ def create_inspection(
             db,
             roll_code=body.roll_code,
             machine_id=body.machine_id,
-            dataset_id=body.source.dataset_id,
+            dataset_id=body.source.dataset_id if body.source else None,
             preset=body.preset,
+            require_trained_detector=body.require_trained_detector is True,
             actor=actor,
             ip=client_ip(request),
         )
@@ -469,18 +558,24 @@ def frame_track(inspection_id: uuid.UUID, db: Session = Depends(get_db)) -> Trac
 def advance(
     inspection_id: uuid.UUID,
     body: AdvanceIn,
-    _: User = Depends(require(Perm.INSPECTIONS_RUN)),
+    actor: User = Depends(require(Perm.INSPECTIONS_RUN)),
     session_id: uuid.UUID | None = Depends(current_session_id),
     db: Session = Depends(get_db),
 ) -> AdvanceOut:
     insp = _locked(db, inspection_id)
     try:
+        runner = None
+        if body.start_key:  # one runner for both steps (the cache hands each runner out once)
+            runner = live.runner_for(db, insp)
+            live.start(db, insp, actor, session_id, body.start_key, takeover=body.takeover, runner=runner)
         result = live.advance(
             db,
             insp,
             until_frame=body.until_frame,
             captures=[live.CaptureIn(c.frame, c.jpeg_b64, c.width, c.height) for c in body.captures],
             session_id=session_id,
+            runner=runner,
+            wait_for_detector=bool(body.start_key),
         )
     except live.InspectionError as exc:
         db.rollback()
@@ -573,17 +668,68 @@ def get_score(inspection_id: uuid.UUID, db: Session = Depends(get_db)) -> ScoreS
 @router.post(
     "/inspections/{inspection_id}/measurements",
     status_code=201,
-    dependencies=[Depends(require(Perm.INSPECTIONS_RUN))],
-    responses=NOT_IMPLEMENTED_RESPONSE,
 )
-def add_measurement(inspection_id: uuid.UUID, body: MeasurementIn) -> None:
-    not_implemented("M4")
+def add_measurement(
+    inspection_id: uuid.UUID,
+    body: MeasurementIn,
+    request: Request,
+    actor: User = Depends(require(Perm.INSPECTIONS_RUN)),
+    idem: str = Depends(idempotency_key),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    inspection = _locked(db, inspection_id)
+    if inspection.finalized_at or inspection.status == "aborted":
+        raise HTTPException(409, "measurements are locked after finalization or abort")
+    if body.kind == "width" and body.unit not in {"in", "cm"}:
+        raise HTTPException(422, "width uses in or cm")
+    if body.kind == "length" and body.unit not in {"yd", "m"}:
+        raise HTTPException(422, "length uses yd or m")
+    value = body.value / 2.54 if body.unit == "cm" else body.value / 0.9144 if body.unit == "m" else body.value
+    if not 0 < value <= (200 if body.kind == "width" else 2000):
+        raise HTTPException(422, "measurement outside supported range")
+    key = f"{inspection.id}:measurement:{idem}"
+    if db.scalar(select(InspectionEvent.id).where(InspectionEvent.idempotency_key == key)):
+        return {"measured_length_yd": inspection.measured_length_yd, "measured_width_in": inspection.measured_width_in}
+    setattr(inspection, "measured_width_in" if body.kind == "width" else "measured_length_yd", value)
+    payload = {**body.model_dump(mode="json"), "normalized_value": value}
+    runner = live.runner_for(db, inspection)
+    roll = db.get(Roll, inspection.roll_id)
+    assert roll and inspection.dataset_id
+    try:
+        runner.roll = live.roll_spec(inspection, roll, datasets.get_dataset(inspection.dataset_id), runner.profile)
+    except live.InspectionError as exc:
+        raise _http(exc) from exc
+    append_events(
+        db,
+        inspection.id,
+        [
+            RunnerEvent("measurement.recorded", payload, key),
+            RunnerEvent("score.updated", runner.score_payload(), key + ":score"),
+        ],
+        actor_kind="user",
+        actor_user_id=actor.id,
+        locked=inspection,
+    )
+    audit.record(
+        db,
+        action="inspection.measurement",
+        actor_user_id=actor.id,
+        actor_role=actor.role,
+        entity_type="inspection",
+        entity_id=str(inspection.id),
+        after=payload,
+        ip=client_ip(request),
+    )
+    db.commit()
+    live.clear_cache()
+    return {"measured_length_yd": inspection.measured_length_yd, "measured_width_in": inspection.measured_width_in}
 
 
 @router.post(
     "/inspections/{inspection_id}/finalize",
     response_model=InspectionSnapshot,
-    description="Compute the roll verdict from confirmed defects. 409 while any defect is pending.",
+    description="Compute the roll verdict from confirmed defects. 409 while pending defects could still "
+    "change the verdict; pending defects that cannot change it are recorded as not reviewed.",
 )
 def finalize(
     inspection_id: uuid.UUID,
@@ -606,7 +752,7 @@ def finalize(
 @router.post(
     "/inspections/{inspection_id}/decision",
     response_model=InspectionSnapshot,
-    description="Supervisor decision on the roll (required for BORDERLINE; any override needs a reason).",
+    description="Record and lock the supervisor decision. Exact retries are safe; a later change is rejected.",
 )
 def decide(
     inspection_id: uuid.UUID,
@@ -627,19 +773,8 @@ def decide(
     return _snapshot(db, insp, session_id)
 
 
-@router.get(
-    "/inspections/{inspection_id}/report.pdf",
-    response_class=Response,
-    responses=PDF,
-    dependencies=[Depends(require(Perm.REPORTS_READ))],
-    description="Roll inspection report (PDF). Marked SIMULATED with the provider label when applicable.",
-)
-def roll_report(
-    inspection_id: uuid.UUID,
-    lang: str = Query("en", pattern="^(en|bn)$"),
-    db: Session = Depends(get_db),
-) -> Response:
-    insp = _get(db, inspection_id)
+def _roll_report(db: Session, insp: Inspection, lang: str) -> tuple[bytes, dict[str, bytes], InspectionSnapshot]:
+    """The roll report PDF, the evidence crop of each defect it shows (by defect no.) and the snapshot."""
     snapshot = _snapshot(db, insp, None)
     rows = live.defects(db, insp)
     info = _dataset(insp)
@@ -654,11 +789,30 @@ def roll_report(
             if ev and ev.frame.image_key:
                 try:
                     crops[d.defect_no] = evidence.crop(
-                        storage.get(db, ev.frame.image_key), ev.view_box, ev.frame.image_scale or 1.0, size=240
+                        storage.get(db, ev.frame.image_key),
+                        ev.view_box,
+                        ev.frame.image_scale or 1.0,
+                        size=240,
+                        view_width=source.calibration.view_region[2],
                     )
                 except (OSError, ValueError):
                     continue
-    content = build_roll_report(snapshot, [_defect_out(d, False) for d in rows], crops, lang=lang)
+    return build_roll_report(snapshot, [_defect_out(d, False) for d in rows], crops, lang=lang), crops, snapshot
+
+
+@router.get(
+    "/inspections/{inspection_id}/report.pdf",
+    response_class=Response,
+    responses=PDF,
+    dependencies=[Depends(require(Perm.REPORTS_READ))],
+    description="Roll inspection report (PDF). Marked SIMULATED with the provider label when applicable.",
+)
+def roll_report(
+    inspection_id: uuid.UUID,
+    lang: str = Query("en", pattern="^(en|bn)$"),
+    db: Session = Depends(get_db),
+) -> Response:
+    content, _, snapshot = _roll_report(db, _get(db, inspection_id), lang)
     return Response(
         content,
         media_type="application/pdf",
@@ -666,6 +820,141 @@ def roll_report(
             "Content-Disposition": f'inline; filename="roll-report-{snapshot.roll_code}.pdf"',
             "Cache-Control": "no-store",
         },
+    )
+
+
+# ------------------------------------------------------------------------------------------ claim pack
+ZIP: dict[int | str, dict[str, Any]] = {200: {"content": {"application/zip": {}}, "description": "ZIP archive"}}
+
+
+@router.get(
+    "/lots/{lot_id}/claim-pack.zip",
+    response_class=Response,
+    responses=ZIP,
+    description="Claim pack for the failed rolls of a delivery (M5): an English claim letter to the mill, each "
+    "failed roll's inspection report, available defect photos and completed clips. Requires a delivery decision "
+    "to accept with rejects or reject, and signed QC roll claims; otherwise 409. Audited.",
+)
+def claim_pack(
+    lot_id: uuid.UUID,
+    request: Request,
+    actor: User = Depends(require(Perm.CLAIMS_WRITE)),
+    db: Session = Depends(get_db),
+) -> Response:
+    lot = db.get(Lot, lot_id)
+    if lot is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "lot not found")
+    summary = receiving.lot_summary(db, lot)
+    failed = [
+        i
+        for i in summary.rolls
+        if i.inspection is not None and i.inspection.final_verdict in receiving.ROLL_FAILED_DECISIONS
+    ]
+    blocked = receiving.claim_block_reason(lot.decision, len(failed))
+    if blocked:
+        raise HTTPException(status.HTTP_409_CONFLICT, blocked)
+    files: dict[str, bytes] = {}
+    rolls: list[ClaimRoll] = []
+    sim_video = sim_detections = False
+    provider = ""
+    for item in failed:
+        insp = item.inspection
+        assert insp is not None
+        report, crops, snap = _roll_report(db, insp, "en")
+        files[f"rolls/{item.roll.roll_code}/report.pdf"] = report
+        for no, jpeg in sorted(crops.items()):
+            files[f"photos/{item.roll.roll_code}/{no}.jpg"] = jpeg
+        for clip in db.scalars(
+            select(OperationRun).where(
+                OperationRun.inspection_id == insp.id, OperationRun.kind == "clip", OperationRun.status == "completed"
+            )
+        ):
+            if clip.result:
+                files[f"clips/{item.roll.roll_code}/{clip.id}.mp4"] = storage.get(db, clip.result["storage_key"])
+        confirmed = Counter(
+            d.current_cls for d in live.defects(db, insp) if d.kind == "defect" and d.status == "confirmed"
+        )
+        rolls.append(
+            ClaimRoll(
+                roll_code=item.roll.roll_code,
+                mill_roll_no=item.roll.mill_roll_no,
+                declared_length_yd=item.roll.declared_length_yd,
+                yards_inspected=insp.yards_inspected,
+                points_total=insp.points_total,
+                points_per_100=insp.points_per_100,
+                final_verdict=insp.final_verdict,
+                decision_reason=insp.decision_reason,
+                defects=dict(confirmed),
+            )
+        )
+        sim_video |= snap.is_simulated
+        sim_detections |= snap.provider.is_simulated
+        provider = f"{snap.provider.display_name} ({snap.provider.provider_id}@{snap.provider.version})"
+    supplier = db.get(Supplier, lot.supplier_id)
+    buyer = db.get(Buyer, lot.buyer_id)
+    profile = db.get(RuleProfileRow, lot.rule_profile_id)
+    signer = db.get(User, lot.decision_by) if lot.decision_by else actor
+    assert supplier and buyer
+    now = datetime.now(UTC)
+    photos = sum(1 for f in files if f.startswith("photos/"))
+    enclosed = [
+        *(f for f in files if f.endswith("report.pdf")),
+        *(f for f in files if f.endswith(".mp4")),
+        *([f"photos/ ({photos} defect photos)"] if photos else []),
+    ]
+    files["claim_letter.pdf"] = build_claim_letter(
+        ClaimData(
+            challan=lot.challan_no,
+            order_ref=lot.order_ref,
+            fabric=lot.fabric_type,
+            colour=lot.colour,
+            received=lot.received_at,
+            declared_rolls=lot.declared_rolls,
+            mill=supplier.name,
+            mill_country=supplier.country,
+            buyer=buyer.name,
+            profile=f"{profile.name} v{profile.version}" if profile else "",
+            threshold_per_100=float(profile.rules.get("threshold_per_100", 40.0)) if profile else 40.0,
+            inspected=summary.result.inspected,
+            rolls=rolls,
+            lot_decision=lot.decision,
+            lot_decision_reason=lot.decision_reason,
+            signed_by=(signer or actor).display_name,
+            generated_at=now,
+            simulated_video=sim_video,
+            simulated_detections=sim_detections,
+            provider_label=provider,
+            demo_data=lot.is_sample_data or supplier.is_sample_data,
+            files=enclosed,
+        )
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for path, data in sorted(files.items()):
+            packed = zipfile.ZIP_STORED if path.endswith((".jpg", ".pdf")) else zipfile.ZIP_DEFLATED
+            z.writestr(zipfile.ZipInfo(path, date_time=now.timetuple()[:6]), data, compress_type=packed)
+    content = buf.getvalue()
+    audit.record(
+        db,
+        action="claim.pack",
+        actor_user_id=actor.id,
+        actor_role=actor.role,
+        entity_type="lot",
+        entity_id=str(lot.id),
+        after={
+            "rolls": [r.roll_code for r in rolls],
+            "files": len(files),
+            "inspections": {i.roll.roll_code: str(i.inspection.id) for i in failed if i.inspection},
+            "zip_sha256": hashlib.sha256(content).hexdigest(),
+        },
+        ip=client_ip(request),
+    )
+    db.commit()
+    name = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in lot.challan_no)
+    return Response(
+        content,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="claim-pack-{name}.zip"', "Cache-Control": "no-store"},
     )
 
 
@@ -684,10 +973,11 @@ def _decide(
     actor: User,
     idem: str,
     ip: str | None,
+    captures: list[live.CaptureIn] | None = None,
 ) -> DefectOut:
     insp = _locked(db, inspection_id)
     try:
-        target = live.decide(db, insp, defect_no, decision, actor, idem, ip)
+        target = live.decide(db, insp, defect_no, decision, actor, idem, ip, captures or [])
     except live.InspectionError as exc:
         db.rollback()
         raise _http(exc) from exc
@@ -702,7 +992,8 @@ def _decide(
     "/inspections/{inspection_id}/defects",
     response_model=DefectOut,
     status_code=201,
-    description="Inspector adds a defect the detector missed. " + IDEMPOTENCY_NOTE,
+    description="Inspector adds a defect the detector missed: a box drawn on a video frame (with a photo "
+    "of that frame), or a yard and a length. " + IDEMPOTENCY_NOTE,
 )
 def add_manual_defect(
     inspection_id: uuid.UUID,
@@ -712,8 +1003,34 @@ def add_manual_defect(
     idem: str = Depends(idempotency_key),
     db: Session = Depends(get_db),
 ) -> DefectOut:
-    decision = {"action": "manual", **body.model_dump()}
-    return _decide(db, inspection_id, None, decision, actor, idem, client_ip(request))
+    decision = {"action": "manual", **body.model_dump(exclude={"capture"}, exclude_none=True)}
+    c = body.capture
+    captures = [live.CaptureIn(c.frame, c.jpeg_b64, c.width, c.height)] if c else []
+    return _decide(db, inspection_id, None, decision, actor, idem, client_ip(request), captures)
+
+
+@defects_router.post(
+    "/inspections/{inspection_id}/defects/confirm-pending",
+    response_model=ConfirmPendingOut,
+    description="Confirm every pending defect (up to `up_to_yd`) at once: the inspector rejects the false "
+    "alarms and accepts the rest in one step. Recorded per defect and as one change-ledger entry. " + IDEMPOTENCY_NOTE,
+)
+def confirm_pending(
+    inspection_id: uuid.UUID,
+    body: ConfirmPendingIn,
+    request: Request,
+    actor: User = Depends(require(Perm.DEFECTS_CONFIRM)),
+    idem: str = Depends(idempotency_key),
+    db: Session = Depends(get_db),
+) -> ConfirmPendingOut:
+    insp = _locked(db, inspection_id)
+    try:
+        numbers = live.confirm_pending(db, insp, body.up_to_yd, body.note, actor, idem, client_ip(request))
+    except live.InspectionError as exc:
+        db.rollback()
+        raise _http(exc) from exc
+    db.commit()
+    return ConfirmPendingOut(confirmed=numbers)
 
 
 def _row(db: Session, defect_id: uuid.UUID) -> DefectRow:
@@ -747,11 +1064,16 @@ def defect_crop(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no evidence image")
     try:
         content = evidence.crop(
-            storage.get(db, ev.frame.image_key), ev.view_box, ev.frame.image_scale or 1.0, size=size, context=context
+            storage.get(db, ev.frame.image_key),
+            ev.view_box,
+            ev.frame.image_scale or 1.0,
+            size=size,
+            context=context,
+            view_width=source.calibration.view_region[2],
         )
     except FileNotFoundError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "evidence image missing") from exc
-    return Response(content, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=60"})
+    return Response(content, media_type="image/jpeg", headers={"Cache-Control": "private, no-cache"})
 
 
 @defects_router.post("/defects/{defect_id}/confirm", response_model=DefectOut, description=IDEMPOTENCY_NOTE)

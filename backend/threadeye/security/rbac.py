@@ -20,6 +20,7 @@ class Perm(StrEnum):
     # receiving
     LOTS_READ = "lots.read"
     LOTS_WRITE = "lots.write"
+    LOTS_DELETE = "lots.delete"
     ROLLS_READ = "rolls.read"
     ROLLS_WRITE = "rolls.write"
     LABELS_PRINT = "labels.print"
@@ -79,6 +80,7 @@ ROLE_PERMS: Mapping[Role, frozenset[Perm]] = {
             P.PROFILES_READ,
             P.PROFILES_WRITE,
             P.DASHBOARD_READ,
+            P.DASHBOARD_OWN_SHIFT,
             P.VERIFICATION_RUN,
             P.BENCHMARK_READ,
             P.BENCHMARK_RUN,
@@ -86,7 +88,15 @@ ROLE_PERMS: Mapping[Role, frozenset[Perm]] = {
     ),
     Role.STORE_INCHARGE: frozenset(
         _READ_COMMON
-        | {P.LOTS_WRITE, P.ROLLS_WRITE, P.LABELS_PRINT, P.MASTER_DATA_WRITE, P.REPORTS_READ, P.PROFILES_READ}
+        | {
+            P.LOTS_WRITE,
+            P.LOTS_DELETE,
+            P.ROLLS_WRITE,
+            P.LABELS_PRINT,
+            P.MASTER_DATA_WRITE,
+            P.REPORTS_READ,
+            P.PROFILES_READ,
+        }
     ),
     Role.CUTTING_MASTER: frozenset(_READ_COMMON | {P.CUTTING_READ, P.CUTTING_ACKNOWLEDGE, P.REPORTS_READ}),
     Role.MERCHANDISER: frozenset(
@@ -109,6 +119,7 @@ ROLE_PERMS: Mapping[Role, frozenset[Perm]] = {
             P.CUTTING_READ,
             P.SUPPLIERS_SCORECARD,
             P.DASHBOARD_READ,
+            P.DASHBOARD_OWN_SHIFT,
             P.BENCHMARK_READ,
             P.AUDIT_READ,
             P.PROFILES_READ,

@@ -12,6 +12,7 @@ import hashlib
 import io
 import os
 import re
+from collections.abc import Iterator
 from pathlib import Path
 
 from PIL import Image
@@ -25,6 +26,7 @@ from threadeye.settings import get_settings
 KEY = re.compile(r"^[A-Za-z0-9_\-]+(/[A-Za-z0-9_\-.]+)*$")
 MAX_UPLOAD_BYTES = 1_500_000
 MAX_SIDE_PX = 4096
+VIDEO_PART_BYTES = 2 * 1024 * 1024
 
 
 class StorageError(ValueError):
@@ -62,6 +64,24 @@ def put(db: Session, key: str, data: bytes, content_type: str = "image/jpeg") ->
     return sha
 
 
+def put_many(db: Session, items: list[tuple[str, bytes]], content_type: str = "image/jpeg") -> list[str]:
+    """``put`` for several files: on the cloud one statement for all of them (one round trip to a remote
+    database, not one per file). Returns their SHA-256s."""
+    if not get_settings().is_cloud:
+        return [put(db, key, data, content_type) for key, data in items]
+    if not items:
+        return []
+    shas = [hashlib.sha256(data).hexdigest() for _, data in items]
+    rows = []
+    for (key, data), sha in zip(items, shas, strict=True):
+        _check_key(key)
+        rows.append({"key": key, "data": data, "sha256": sha, "size": len(data), "content_type": content_type})
+    stmt = insert(Blob).values(rows)
+    update = {c: getattr(stmt.excluded, c) for c in ("data", "sha256", "size", "content_type")}
+    db.execute(stmt.on_conflict_do_update(index_elements=[Blob.key], set_=update))
+    return shas
+
+
 def get(db: Session, key: str) -> bytes:
     if get_settings().is_cloud:
         _check_key(key)
@@ -78,6 +98,41 @@ def get(db: Session, key: str) -> bytes:
 def video_key(dataset_id: str) -> str:
     """Where a simulated roll's video is kept on the cloud profile (no local files on a serverless host)."""
     return f"datasets/{dataset_id}/roll_video.mp4"
+
+
+def _video_part_key(dataset_id: str, index: int) -> str:
+    return f"datasets/{dataset_id}/video-parts/{index:03d}"
+
+
+def put_video_parts(db: Session, dataset_id: str, path: Path) -> tuple[int, str]:
+    """Write bounded chunks in the caller's transaction."""
+    digest = hashlib.sha256()
+    total = 0
+    with path.open("rb") as stream:
+        for index, part in enumerate(iter(lambda: stream.read(VIDEO_PART_BYTES), b"")):
+            put(db, _video_part_key(dataset_id, index), part, "video/mp4")
+            total += len(part)
+            digest.update(part)
+    return total, digest.hexdigest()
+
+
+def iter_video_parts(db: Session, dataset_id: str, size: int) -> Iterator[bytes]:
+    for offset in range(0, size, VIDEO_PART_BYTES):
+        yield get(db, _video_part_key(dataset_id, offset // VIDEO_PART_BYTES))
+
+
+def read_video_parts_range(db: Session, dataset_id: str, start: int, length: int) -> bytes:
+    chunks = []
+    while length > 0:
+        index, offset = divmod(start, VIDEO_PART_BYTES)
+        count = min(length, VIDEO_PART_BYTES - offset)
+        chunk = read_range(db, _video_part_key(dataset_id, index), offset, count)
+        if len(chunk) != count:
+            raise FileNotFoundError(f"incomplete video part: {dataset_id}/{index}")
+        chunks.append(chunk)
+        start += count
+        length -= count
+    return b"".join(chunks)
 
 
 def blob_size(db: Session, key: str) -> int | None:

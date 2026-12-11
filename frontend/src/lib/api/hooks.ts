@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ApiError, api, type Me } from "./client";
+import { ApiError, api, type Me, type ModelEvaluation } from "./client";
 
 export function useMe() {
   return useQuery({
@@ -73,8 +73,16 @@ async function must<T>(p: Promise<{ data?: T; response: Response }>, what: strin
   return data;
 }
 
-export function useLots() {
-  return useQuery({ queryKey: ["lots"], queryFn: () => must(api.GET("/api/v1/lots"), "lots") });
+export function useLots(enabled = true) {
+  return useQuery({ queryKey: ["lots"], enabled, queryFn: () => must(api.GET("/api/v1/lots"), "lots") });
+}
+
+export function useRegistrationSuggestions(enabled = true) {
+  return useQuery({
+    queryKey: ["registration-suggestions"],
+    enabled,
+    queryFn: () => must(api.GET("/api/v1/receiving/suggestions"), "registration suggestions"),
+  });
 }
 
 export function useLot(id: string) {
@@ -87,6 +95,7 @@ export function useLot(id: string) {
 export function useLotRolls(id: string) {
   return useQuery({
     queryKey: ["lot-rolls", id],
+    enabled: !!id,
     queryFn: () => must(api.GET("/api/v1/rolls", { params: { query: { lot_id: id } } }), "rolls"),
   });
 }
@@ -96,6 +105,21 @@ export function useSampling(id: string) {
     queryKey: ["lot-sampling", id],
     queryFn: () =>
       must(api.GET("/api/v1/lots/{lot_id}/sampling-suggestion", { params: { path: { lot_id: id } } }), "sampling"),
+  });
+}
+
+export function useLotVerdict(id: string) {
+  return useQuery({
+    queryKey: ["lot-verdict", id],
+    queryFn: () => must(api.GET("/api/v1/lots/{lot_id}/verdict", { params: { path: { lot_id: id } } }), "lot verdict"),
+  });
+}
+
+export function useScorecards(enabled = true) {
+  return useQuery({
+    queryKey: ["scorecards"],
+    enabled,
+    queryFn: () => must(api.GET("/api/v1/suppliers/scorecard"), "scorecards"),
   });
 }
 
@@ -140,6 +164,7 @@ export function useInspections(params: { open_only?: boolean; roll_id?: string; 
   return useQuery({
     queryKey: ["inspections", params],
     queryFn: () => must(api.GET("/api/v1/inspections", { params: { query: params } }), "inspections"),
+    refetchInterval: 15000,
   });
 }
 
@@ -177,5 +202,19 @@ export function useDefects(id: string) {
     queryKey: ["defects", id],
     queryFn: () =>
       must(api.GET("/api/v1/inspections/{inspection_id}/defects", { params: { path: { inspection_id: id } } }), "defects"),
+  });
+}
+
+/** The trained detector's test-split results; null until a model has been trained and evaluated. */
+export function useModelEvaluation() {
+  return useQuery({
+    queryKey: ["model-evaluation"],
+    queryFn: async (): Promise<ModelEvaluation | null> => {
+      const { data, response } = await api.GET("/api/v1/model/evaluation");
+      if (response.status === 404) return null;
+      if (!data) throw new ApiError(response.status, "evaluation unavailable");
+      return data;
+    },
+    staleTime: 5 * 60_000,
   });
 }

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ThreadEye AI API",
-    "description": "\nThreadEye AI: fabric inspection assistant. **API contract v0, implemented through M2.**\n\nEndpoints that return **501** are part of the agreed contract and are implemented in the milestone\nnamed in the response (`planned_milestone`). Every mutating endpoint is permission-checked\nserver-side and writes an append-only audit row.\n\n**SIMULATED MODE:** only the simulated detector exists in this phase. It is not AI, and every\nscreen and report says so.\n",
+    "description": "\nThreadEye AI: fabric inspection assistant. Core inspection and M4–M6 operational features.\n\nEndpoints that return **501** are part of the agreed contract and are implemented in the milestone\nnamed in the response (`planned_milestone`). Every mutating endpoint is permission-checked\nserver-side and writes an append-only audit row.\n\nAll demonstration video is simulated. The answer-key-based simulated detector is not AI;\nthe local YOLOX-S provider runs trained-model inference. Mode and provider are disclosed separately.\nVerification checks reference-video pipeline behaviour, not physical camera calibration.\n",
     "version": "0.1.0"
   },
   "paths": {
@@ -158,6 +158,108 @@
         }
       }
     },
+    "/api/v1/documentation": {
+      "get": {
+        "tags": [
+          "documentation"
+        ],
+        "summary": "Public",
+        "operationId": "public_api_v1_documentation_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocsDocument"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/documentation/admin": {
+      "get": {
+        "tags": [
+          "documentation"
+        ],
+        "summary": "Admin Read",
+        "operationId": "admin_read_api_v1_documentation_admin_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocsConfig"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "documentation"
+        ],
+        "summary": "Save",
+        "operationId": "save_api_v1_documentation_admin_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocsConfig"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocsConfig"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/documentation/preview": {
+      "get": {
+        "tags": [
+          "documentation"
+        ],
+        "summary": "Preview",
+        "operationId": "preview_api_v1_documentation_preview_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocsDocument"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/users": {
       "get": {
         "tags": [
@@ -275,6 +377,1270 @@
         }
       }
     },
+    "/api/v1/admin/demo-archive": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Archive Samples",
+        "operationId": "archive_samples_api_v1_admin_demo_archive_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "type": "object",
+                  "title": "Response Archive Samples Api V1 Admin Demo Archive Post"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/demo-archive/schedule": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Archive Schedule",
+        "operationId": "archive_schedule_api_v1_admin_demo_archive_schedule_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Archive Schedule Api V1 Admin Demo Archive Schedule Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Configure Archive",
+        "operationId": "configure_archive_api_v1_admin_demo_archive_schedule_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DemoScheduleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Configure Archive Api V1 Admin Demo Archive Schedule Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/provider": {
+      "put": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Select Provider",
+        "operationId": "select_provider_api_v1_admin_provider_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Select Provider Api V1 Admin Provider Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/verification/schedules": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Schedules",
+        "operationId": "schedules_api_v1_verification_schedules_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "type": "array",
+                  "title": "Response Schedules Api V1 Verification Schedules Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Save Schedule",
+        "operationId": "save_schedule_api_v1_verification_schedules_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Save Schedule Api V1 Verification Schedules Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/verification/runs": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Verify",
+        "operationId": "verify_api_v1_verification_runs_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluationIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Verification History",
+        "operationId": "verification_history_api_v1_verification_runs_get",
+        "parameters": [
+          {
+            "name": "machine_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Machine Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RunOut"
+                  },
+                  "title": "Response Verification History Api V1 Verification Runs Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/benchmark/runs": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Benchmark",
+        "operationId": "benchmark_api_v1_benchmark_runs_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluationIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Benchmark History",
+        "operationId": "benchmark_history_api_v1_benchmark_runs_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RunOut"
+                  },
+                  "title": "Response Benchmark History Api V1 Benchmark Runs Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/delivery-notifications": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Delivery Notifications",
+        "operationId": "delivery_notifications_api_v1_delivery_notifications_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DeliveryNotificationOut"
+                  },
+                  "type": "array",
+                  "title": "Response Delivery Notifications Api V1 Delivery Notifications Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cutting-notifications": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Cutting Notifications",
+        "operationId": "cutting_notifications_api_v1_cutting_notifications_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CuttingNotificationOut"
+                  },
+                  "type": "array",
+                  "title": "Response Cutting Notifications Api V1 Cutting Notifications Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/dashboard": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Dashboard",
+        "operationId": "dashboard_api_v1_dashboard_get",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Day"
+            }
+          },
+          {
+            "name": "mill_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mill Id"
+            }
+          },
+          {
+            "name": "lot_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lot Id"
+            }
+          },
+          {
+            "name": "all_time",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "All Time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Dashboard Api V1 Dashboard Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/machines": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Machines",
+        "operationId": "machines_api_v1_admin_machines_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MachineDetail"
+                  },
+                  "type": "array",
+                  "title": "Response Machines Api V1 Admin Machines Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Add Machine",
+        "operationId": "add_machine_api_v1_admin_machines_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MachineIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/machines/{machine_id}": {
+      "patch": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Edit Machine",
+        "operationId": "edit_machine_api_v1_admin_machines__machine_id__patch",
+        "parameters": [
+          {
+            "name": "machine_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Machine Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MachineIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/rule-profiles": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Profiles",
+        "operationId": "profiles_api_v1_admin_rule_profiles_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProfileOut"
+                  },
+                  "type": "array",
+                  "title": "Response Profiles Api V1 Admin Rule Profiles Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Save Profile",
+        "operationId": "save_profile_api_v1_admin_rule_profiles_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/rule-profiles/preview": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Preview",
+        "operationId": "preview_api_v1_admin_rule_profiles_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Preview Api V1 Admin Rule Profiles Preview Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cutting": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Cutting Queue",
+        "description": "Discover approved instructions; drafts and invalidated approvals are not work orders.",
+        "operationId": "cutting_queue_api_v1_cutting_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "type": "array",
+                  "title": "Response Cutting Queue Api V1 Cutting Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inspections/{inspection_id}/cutting": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Get Cutting",
+        "operationId": "get_cutting_api_v1_inspections__inspection_id__cutting_get",
+        "parameters": [
+          {
+            "name": "inspection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Inspection Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Cutting Api V1 Inspections  Inspection Id  Cutting Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inspections/{inspection_id}/cutting/policy": {
+      "put": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Select Cutting Policy",
+        "operationId": "select_cutting_policy_api_v1_inspections__inspection_id__cutting_policy_put",
+        "parameters": [
+          {
+            "name": "inspection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Inspection Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CuttingPolicyIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Select Cutting Policy Api V1 Inspections  Inspection Id  Cutting Policy Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inspections/{inspection_id}/cutting/fabric.jpg": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Cutting Fabric",
+        "operationId": "cutting_fabric_api_v1_inspections__inspection_id__cutting_fabric_jpg_get",
+        "parameters": [
+          {
+            "name": "inspection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Inspection Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inspections/{inspection_id}/cutting/approve": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Approve Cutting",
+        "operationId": "approve_cutting_api_v1_inspections__inspection_id__cutting_approve_post",
+        "parameters": [
+          {
+            "name": "inspection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Inspection Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Approve Cutting Api V1 Inspections  Inspection Id  Cutting Approve Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inspections/{inspection_id}/cutting/acknowledge": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Acknowledge Cutting",
+        "operationId": "acknowledge_cutting_api_v1_inspections__inspection_id__cutting_acknowledge_post",
+        "parameters": [
+          {
+            "name": "inspection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Inspection Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Acknowledge Cutting Api V1 Inspections  Inspection Id  Cutting Acknowledge Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inspections/{inspection_id}/cutting.pdf": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Cutting Pdf",
+        "operationId": "cutting_pdf_api_v1_inspections__inspection_id__cutting_pdf_get",
+        "parameters": [
+          {
+            "name": "inspection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Inspection Id"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(en|bn)$",
+              "default": "en",
+              "title": "Lang"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inspections/{inspection_id}/defects/{defect_id}/clip": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Export Clip",
+        "operationId": "export_clip_api_v1_inspections__inspection_id__defects__defect_id__clip_post",
+        "parameters": [
+          {
+            "name": "inspection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Inspection Id"
+            }
+          },
+          {
+            "name": "defect_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Defect Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inspections/{inspection_id}/clips": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "List Clips",
+        "operationId": "list_clips_api_v1_inspections__inspection_id__clips_get",
+        "parameters": [
+          {
+            "name": "inspection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Inspection Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RunOut"
+                  },
+                  "title": "Response List Clips Api V1 Inspections  Inspection Id  Clips Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inspections/{inspection_id}/clips/{run_id}.mp4": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Download Clip",
+        "operationId": "download_clip_api_v1_inspections__inspection_id__clips__run_id__mp4_get",
+        "parameters": [
+          {
+            "name": "inspection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Inspection Id"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inspections/{inspection_id}/labels.zip": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Labels",
+        "operationId": "labels_api_v1_inspections__inspection_id__labels_zip_get",
+        "parameters": [
+          {
+            "name": "inspection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Inspection Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/system/status": {
       "get": {
         "tags": [
@@ -314,6 +1680,55 @@
                   },
                   "type": "array",
                   "title": "Response List Providers Api V1 Providers Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/model/evaluation": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Model Evaluation",
+        "description": "The trained detector's test-split results (Benchmark screen).",
+        "operationId": "model_evaluation_api_v1_model_evaluation_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelEvaluationOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no evaluated model"
+          }
+        }
+      }
+    },
+    "/api/v1/model/runtime-check": {
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Model Runtime Check",
+        "description": "Run the installed model on one bundled camera frame without changing any inspection.\n\nA deployment can be verified before activating it. This checks real inference, not just\nthe model card, package imports or the configured banner.",
+        "operationId": "model_runtime_check_api_v1_model_runtime_check_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Model Runtime Check Api V1 Model Runtime Check Post"
                 }
               }
             }
@@ -437,6 +1852,27 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AuditVerifyOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/receiving/suggestions": {
+      "get": {
+        "tags": [
+          "receiving"
+        ],
+        "summary": "Registration Suggestions",
+        "operationId": "registration_suggestions_api_v1_receiving_suggestions_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationSuggestions"
                 }
               }
             }
@@ -619,17 +2055,39 @@
         ],
         "summary": "List Lots",
         "operationId": "list_lots_api_v1_lots_get",
+        "parameters": [
+          {
+            "name": "include_archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Archived"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/LotOut"
                   },
-                  "type": "array",
                   "title": "Response List Lots Api V1 Lots Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -643,14 +2101,14 @@
         "summary": "Create Lot",
         "operationId": "create_lot_api_v1_lots_post",
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/LotCreate"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -717,6 +2175,164 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "receiving"
+        ],
+        "summary": "Delete Lot",
+        "operationId": "delete_lot_api_v1_lots__lot_id__delete",
+        "parameters": [
+          {
+            "name": "lot_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Lot Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/suppliers/scorecard": {
+      "get": {
+        "tags": [
+          "receiving"
+        ],
+        "summary": "Supplier Scorecards",
+        "description": "Every mill's record from its finalized inspections (each roll's latest): acceptance, points, claims,\nyardage shortage, a six-month trend, the defect mix and the deliveries.",
+        "operationId": "supplier_scorecards_api_v1_suppliers_scorecard_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MillScorecard"
+                  },
+                  "type": "array",
+                  "title": "Response Supplier Scorecards Api V1 Suppliers Scorecard Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/lots/{lot_id}/verdict": {
+      "get": {
+        "tags": [
+          "receiving"
+        ],
+        "summary": "Get Lot Verdict",
+        "description": "The lot verdict from the rolls inspected so far (each roll's latest finalized inspection; a supervisor's\nroll decision counts over the system verdict), and the supervisor's decision on the lot, if taken.",
+        "operationId": "get_lot_verdict_api_v1_lots__lot_id__verdict_get",
+        "parameters": [
+          {
+            "name": "lot_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Lot Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LotVerdictOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/lots/{lot_id}/decision": {
+      "post": {
+        "tags": [
+          "receiving"
+        ],
+        "summary": "Decide Lot",
+        "description": "Record a final delivery decision once. Acceptance needs a Supervisor decision for every roll.",
+        "operationId": "decide_lot_api_v1_lots__lot_id__decision_post",
+        "parameters": [
+          {
+            "name": "lot_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Lot Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LotDecisionIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LotVerdictOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/lots/{lot_id}/rolls": {
@@ -759,6 +2375,180 @@
                     "$ref": "#/components/schemas/RollOut"
                   },
                   "title": "Response Add Rolls Api V1 Lots  Lot Id  Rolls Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/lots/{lot_id}/roll-video": {
+      "post": {
+        "tags": [
+          "receiving"
+        ],
+        "summary": "Upload Roll Video",
+        "operationId": "upload_roll_video_api_v1_lots__lot_id__roll_video_post",
+        "parameters": [
+          {
+            "name": "lot_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Lot Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RollVideoPreview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "video/mp4": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/lots/{lot_id}/roll-video/{upload_id}": {
+      "post": {
+        "tags": [
+          "receiving"
+        ],
+        "summary": "Register Roll Video",
+        "operationId": "register_roll_video_api_v1_lots__lot_id__roll_video__upload_id__post",
+        "parameters": [
+          {
+            "name": "lot_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Lot Id"
+            }
+          },
+          {
+            "name": "upload_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Upload Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RollVideoRegistration"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RollOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/lots/{lot_id}/roll-videos": {
+      "post": {
+        "tags": [
+          "receiving"
+        ],
+        "summary": "Register Roll Videos",
+        "operationId": "register_roll_videos_api_v1_lots__lot_id__roll_videos_post",
+        "parameters": [
+          {
+            "name": "lot_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Lot Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RollVideoBatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RollOut"
+                  },
+                  "title": "Response Register Roll Videos Api V1 Lots  Lot Id  Roll Videos Post"
                 }
               }
             }
@@ -898,6 +2688,23 @@
               ],
               "title": "Status Filter"
             }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 32
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Code"
+            }
           }
         ],
         "responses": {
@@ -908,7 +2715,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/RollOut"
+                    "$ref": "#/components/schemas/RollListItem"
                   },
                   "title": "Response List Rolls Api V1 Rolls Get"
                 }
@@ -1011,6 +2818,57 @@
             }
           }
         }
+      },
+      "patch": {
+        "tags": [
+          "receiving"
+        ],
+        "summary": "Update Roll",
+        "operationId": "update_roll_api_v1_rolls__roll_id__patch",
+        "parameters": [
+          {
+            "name": "roll_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Roll Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RollDetails"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RollOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/rolls/{roll_id}/label.pdf": {
@@ -1083,7 +2941,7 @@
           "datasets"
         ],
         "summary": "Dataset Video",
-        "description": "The roll video. Range requests are supported; from Supabase it comes in pieces of at most 3 MB.",
+        "description": "The roll video. Range requests are supported; serverless responses are capped at 3 MB.",
         "operationId": "dataset_video_api_v1_datasets__dataset_id__video_get",
         "parameters": [
           {
@@ -1172,6 +3030,16 @@
             }
           },
           {
+            "name": "include_archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Archived"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -1216,7 +3084,7 @@
           "inspections"
         ],
         "summary": "Create Inspection",
-        "description": "Load a roll on a machine. 409 (with `inspection_id`) if the roll already has an open inspection.",
+        "description": "Load a roll on a machine. With no source, use the roll's registered demo video.",
         "operationId": "create_inspection_api_v1_inspections_post",
         "requestBody": {
           "required": true,
@@ -1925,16 +3793,10 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "501": {
-            "description": "Contract v0: not implemented yet",
-            "content": {
-              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotImplementedOut"
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Add Measurement Api V1 Inspections  Inspection Id  Measurements Post"
                 }
               }
             }
@@ -1958,7 +3820,7 @@
           "inspections"
         ],
         "summary": "Finalize",
-        "description": "Compute the roll verdict from confirmed defects. 409 while any defect is pending.",
+        "description": "Compute the roll verdict from confirmed defects. 409 while pending defects could still change the verdict; pending defects that cannot change it are recorded as not reviewed.",
         "operationId": "finalize_api_v1_inspections__inspection_id__finalize_post",
         "parameters": [
           {
@@ -2002,7 +3864,7 @@
           "inspections"
         ],
         "summary": "Decide",
-        "description": "Supervisor decision on the roll (required for BORDERLINE; any override needs a reason).",
+        "description": "Record and lock the supervisor decision. Exact retries are safe; a later change is rejected.",
         "operationId": "decide_api_v1_inspections__inspection_id__decision_post",
         "parameters": [
           {
@@ -2101,6 +3963,46 @@
         }
       }
     },
+    "/api/v1/lots/{lot_id}/claim-pack.zip": {
+      "get": {
+        "tags": [
+          "inspections"
+        ],
+        "summary": "Claim Pack",
+        "description": "Claim pack for the failed rolls of a delivery (M5): an English claim letter to the mill, each failed roll's inspection report, available defect photos and completed clips. Requires a delivery decision to accept with rejects or reject, and signed QC roll claims; otherwise 409. Audited.",
+        "operationId": "claim_pack_api_v1_lots__lot_id__claim_pack_zip_get",
+        "parameters": [
+          {
+            "name": "lot_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Lot Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ZIP archive",
+            "content": {
+              "application/zip": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/inspections/{inspection_id}/defects": {
       "get": {
         "tags": [
@@ -2152,7 +4054,7 @@
           "defects"
         ],
         "summary": "Add Manual Defect",
-        "description": "Inspector adds a defect the detector missed. Send an `Idempotency-Key` header (UUID); retries with the same key are no-ops.",
+        "description": "Inspector adds a defect the detector missed: a box drawn on a video frame (with a photo of that frame), or a yard and a length. Send an `Idempotency-Key` header (UUID); retries with the same key are no-ops.",
         "operationId": "add_manual_defect_api_v1_inspections__inspection_id__defects_post",
         "parameters": [
           {
@@ -2183,6 +4085,60 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DefectOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inspections/{inspection_id}/defects/confirm-pending": {
+      "post": {
+        "tags": [
+          "defects"
+        ],
+        "summary": "Confirm Pending",
+        "description": "Confirm every pending defect (up to `up_to_yd`) at once: the inspector rejects the false alarms and accepts the rest in one step. Recorded per defect and as one change-ledger entry. Send an `Idempotency-Key` header (UUID); retries with the same key are no-ops.",
+        "operationId": "confirm_pending_api_v1_inspections__inspection_id__defects_confirm_pending_post",
+        "parameters": [
+          {
+            "name": "inspection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Inspection Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmPendingIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmPendingOut"
                 }
               }
             }
@@ -2676,6 +4632,24 @@
             "type": "array",
             "maxItems": 8,
             "title": "Captures"
+          },
+          "start_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 8
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Key"
+          },
+          "takeover": {
+            "type": "boolean",
+            "title": "Takeover",
+            "default": false
           }
         },
         "type": "object",
@@ -2877,6 +4851,25 @@
         ],
         "title": "AuditVerifyOut"
       },
+      "BorderlineBand": {
+        "properties": {
+          "below": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Below",
+            "default": 2.0
+          },
+          "above": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Above",
+            "default": 2.0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "BorderlineBand"
+      },
       "BuyerOut": {
         "properties": {
           "id": {
@@ -2900,6 +4893,33 @@
           "name"
         ],
         "title": "BuyerOut"
+      },
+      "Calibration": {
+        "properties": {
+          "px_per_cm": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Px Per Cm"
+          },
+          "view_width_px": {
+            "type": "integer",
+            "maximum": 16384.0,
+            "exclusiveMinimum": 0.0,
+            "title": "View Width Px"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "px_per_cm",
+          "view_width_px"
+        ],
+        "title": "Calibration"
       },
       "Capture": {
         "properties": {
@@ -2935,6 +4955,58 @@
         ],
         "title": "Capture"
       },
+      "ClassResultOut": {
+        "properties": {
+          "cls": {
+            "type": "string",
+            "title": "Cls"
+          },
+          "nondefect": {
+            "type": "boolean",
+            "title": "Nondefect"
+          },
+          "threshold": {
+            "type": "number",
+            "title": "Threshold"
+          },
+          "truth": {
+            "type": "integer",
+            "title": "Truth"
+          },
+          "recall": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recall"
+          },
+          "precision": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Precision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cls",
+          "nondefect",
+          "threshold",
+          "truth",
+          "recall",
+          "precision"
+        ],
+        "title": "ClassResultOut"
+      },
       "ConfirmIn": {
         "properties": {
           "note": {
@@ -2952,6 +5024,180 @@
         },
         "type": "object",
         "title": "ConfirmIn"
+      },
+      "ConfirmPendingIn": {
+        "properties": {
+          "up_to_yd": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Up To Yd"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "title": "ConfirmPendingIn"
+      },
+      "ConfirmPendingOut": {
+        "properties": {
+          "confirmed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Confirmed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "confirmed"
+        ],
+        "title": "ConfirmPendingOut"
+      },
+      "ContinuousRule": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "min_along_in": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Min Along In",
+            "default": 36.0
+          },
+          "points_per_yard": {
+            "type": "integer",
+            "maximum": 4.0,
+            "minimum": 1.0,
+            "title": "Points Per Yard",
+            "default": 4
+          },
+          "classes_always": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Classes Always",
+            "default": [
+              "shade_bar"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ContinuousRule"
+      },
+      "CuttingNotificationOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "inspection_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Inspection Id"
+          },
+          "challan": {
+            "type": "string",
+            "title": "Challan"
+          },
+          "roll_code": {
+            "type": "string",
+            "title": "Roll Code"
+          },
+          "acknowledged_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acknowledged By"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "inspection_id",
+          "challan",
+          "roll_code",
+          "acknowledged_by",
+          "at"
+        ],
+        "title": "CuttingNotificationOut"
+      },
+      "CuttingPolicy": {
+        "properties": {
+          "min_points_to_cut": {
+            "type": "integer",
+            "maximum": 4.0,
+            "minimum": 1.0,
+            "title": "Min Points To Cut",
+            "default": 2
+          },
+          "margin_in": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Margin In",
+            "default": 2.0
+          },
+          "min_piece_yd": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Min Piece Yd",
+            "default": 1.0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CuttingPolicy"
+      },
+      "CuttingPolicyIn": {
+        "properties": {
+          "selection": {
+            "type": "string",
+            "enum": [
+              "buyer",
+              "all",
+              "two_plus",
+              "three_plus",
+              "four_plus"
+            ],
+            "title": "Selection"
+          }
+        },
+        "type": "object",
+        "required": [
+          "selection"
+        ],
+        "title": "CuttingPolicyIn"
       },
       "DatasetOut": {
         "properties": {
@@ -3071,7 +5317,8 @@
             "type": "string",
             "enum": [
               "detector",
-              "manual"
+              "manual",
+              "review"
             ],
             "title": "Origin"
           },
@@ -3318,6 +5565,559 @@
         ],
         "title": "DefectOut"
       },
+      "DeliveryNotificationOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "lot_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Lot Id"
+          },
+          "challan": {
+            "type": "string",
+            "title": "Challan"
+          },
+          "mill": {
+            "type": "string",
+            "title": "Mill"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "ACCEPT",
+              "ACCEPT_WITH_REJECTS",
+              "REJECT",
+              "INSPECT_ALL"
+            ],
+            "title": "Decision"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "lot_id",
+          "challan",
+          "mill",
+          "decision",
+          "at"
+        ],
+        "title": "DeliveryNotificationOut"
+      },
+      "DemoScheduleIn": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "DemoScheduleIn"
+      },
+      "DocsApiEntry": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "methods": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Methods"
+          },
+          "access": {
+            "type": "string",
+            "title": "Access"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "methods",
+          "access"
+        ],
+        "title": "DocsApiEntry"
+      },
+      "DocsConfig": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Revision",
+            "default": 0
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": false
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          },
+          "ends_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends At"
+          },
+          "project_name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Project Name",
+            "default": "ThreadEye AI"
+          },
+          "team_name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Team Name",
+            "default": "DU_Synapse"
+          },
+          "tagline": {
+            "$ref": "#/components/schemas/DocsText"
+          },
+          "repository_url": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Repository Url"
+          },
+          "app_url": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "App Url"
+          },
+          "video_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Url"
+          },
+          "show_live": {
+            "type": "boolean",
+            "title": "Show Live",
+            "default": true
+          },
+          "show_apis": {
+            "type": "boolean",
+            "title": "Show Apis",
+            "default": true
+          },
+          "show_team": {
+            "type": "boolean",
+            "title": "Show Team",
+            "default": true
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/DocsSection"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Sections"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/DocsMember"
+            },
+            "type": "array",
+            "maxItems": 12,
+            "title": "Members"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tagline",
+          "repository_url",
+          "app_url",
+          "sections"
+        ],
+        "title": "DocsConfig"
+      },
+      "DocsDocument": {
+        "properties": {
+          "content": {
+            "$ref": "#/components/schemas/DocsConfig"
+          },
+          "live": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocsLive"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "apis": {
+            "items": {
+              "$ref": "#/components/schemas/DocsApiEntry"
+            },
+            "type": "array",
+            "title": "Apis"
+          }
+        },
+        "type": "object",
+        "required": [
+          "content"
+        ],
+        "title": "DocsDocument"
+      },
+      "DocsLive": {
+        "properties": {
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "profile": {
+            "type": "string",
+            "title": "Profile"
+          },
+          "database": {
+            "type": "string",
+            "const": "ok",
+            "title": "Database",
+            "default": "ok"
+          },
+          "worker_alive": {
+            "type": "boolean",
+            "title": "Worker Alive"
+          },
+          "active_provider": {
+            "type": "string",
+            "title": "Active Provider"
+          },
+          "detector_is_simulated": {
+            "type": "boolean",
+            "title": "Detector Is Simulated"
+          },
+          "registered_rolls": {
+            "type": "integer",
+            "title": "Registered Rolls"
+          },
+          "inspections": {
+            "type": "integer",
+            "title": "Inspections"
+          },
+          "finalized_inspections": {
+            "type": "integer",
+            "title": "Finalized Inspections"
+          },
+          "simulated_video_inspections": {
+            "type": "integer",
+            "title": "Simulated Video Inspections"
+          },
+          "active_users": {
+            "type": "integer",
+            "title": "Active Users"
+          },
+          "audit_events": {
+            "type": "integer",
+            "title": "Audit Events"
+          },
+          "verdicts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Verdicts"
+          },
+          "runtime": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Runtime"
+          },
+          "evaluation": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaluation"
+          }
+        },
+        "type": "object",
+        "required": [
+          "generated_at",
+          "version",
+          "profile",
+          "worker_alive",
+          "active_provider",
+          "detector_is_simulated",
+          "registered_rolls",
+          "inspections",
+          "finalized_inspections",
+          "simulated_video_inspections",
+          "active_users",
+          "audit_events",
+          "verdicts",
+          "runtime"
+        ],
+        "title": "DocsLive"
+      },
+      "DocsMember": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,39}$",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "role": {
+            "$ref": "#/components/schemas/DocsText"
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
+            "title": "Email"
+          },
+          "image_data": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 85000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Data"
+          },
+          "github_username": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 39,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Github Username"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "role",
+          "email"
+        ],
+        "title": "DocsMember"
+      },
+      "DocsSection": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,39}$",
+            "title": "Id"
+          },
+          "title": {
+            "$ref": "#/components/schemas/DocsText"
+          },
+          "body": {
+            "$ref": "#/components/schemas/DocsText"
+          },
+          "visible": {
+            "type": "boolean",
+            "title": "Visible",
+            "default": true
+          },
+          "diagram": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "architecture",
+                  "inspection"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diagram"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/DocsText"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "title": "Steps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "body"
+        ],
+        "title": "DocsSection"
+      },
+      "DocsText": {
+        "properties": {
+          "en": {
+            "type": "string",
+            "maxLength": 6000,
+            "minLength": 1,
+            "title": "En"
+          },
+          "bn": {
+            "type": "string",
+            "maxLength": 6000,
+            "minLength": 1,
+            "title": "Bn"
+          }
+        },
+        "type": "object",
+        "required": [
+          "en",
+          "bn"
+        ],
+        "title": "DocsText"
+      },
+      "EvaluationIn": {
+        "properties": {
+          "dataset_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Dataset Ids"
+          },
+          "provider_id": {
+            "type": "string",
+            "enum": [
+              "simulated",
+              "local_model"
+            ],
+            "title": "Provider Id",
+            "default": "simulated"
+          },
+          "preset": {
+            "type": "string",
+            "enum": [
+              "perfect",
+              "realistic"
+            ],
+            "title": "Preset",
+            "default": "realistic"
+          },
+          "seed": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Seed",
+            "default": 42
+          },
+          "machine_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Machine Id"
+          },
+          "min_recall": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Min Recall",
+            "default": 0.8
+          },
+          "max_false_alarms": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Max False Alarms",
+            "default": 0
+          },
+          "max_score_delta": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Max Score Delta",
+            "default": 2.0
+          }
+        },
+        "type": "object",
+        "required": [
+          "dataset_ids"
+        ],
+        "title": "EvaluationIn"
+      },
       "EventEnvelope": {
         "properties": {
           "v": {
@@ -3507,7 +6307,14 @@
             "title": "Machine Id"
           },
           "source": {
-            "$ref": "#/components/schemas/SourceSpec"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "provider_config_id": {
             "anyOf": [
@@ -3520,6 +6327,17 @@
               }
             ],
             "title": "Provider Config Id"
+          },
+          "require_trained_detector": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Require Trained Detector"
           },
           "preset": {
             "anyOf": [
@@ -3540,8 +6358,7 @@
         "type": "object",
         "required": [
           "roll_code",
-          "machine_id",
-          "source"
+          "machine_id"
         ],
         "title": "InspectionCreate"
       },
@@ -3663,6 +6480,23 @@
           "is_simulated": {
             "type": "boolean",
             "title": "Is Simulated"
+          },
+          "model_outdated": {
+            "type": "boolean",
+            "title": "Model Outdated",
+            "default": false
+          },
+          "cutting_status": {
+            "type": "string",
+            "enum": [
+              "not_ready",
+              "not_issued",
+              "draft",
+              "approved",
+              "acknowledged"
+            ],
+            "title": "Cutting Status",
+            "default": "not_issued"
           }
         },
         "type": "object",
@@ -3685,6 +6519,33 @@
       },
       "InspectionSnapshot": {
         "properties": {
+          "measured_length_yd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured Length Yd"
+          },
+          "measured_width_in": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured Width In"
+          },
+          "measurement_checks": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Measurement Checks"
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -3878,6 +6739,36 @@
             ],
             "title": "Yards Inspected"
           },
+          "unreviewed": {
+            "type": "integer",
+            "title": "Unreviewed",
+            "default": 0
+          },
+          "points_if_all_confirmed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Points If All Confirmed"
+          },
+          "verdict_cells": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict Cells"
+          },
           "decision_reason": {
             "anyOf": [
               {
@@ -3940,6 +6831,11 @@
           },
           "roll": {
             "$ref": "#/components/schemas/RollContext"
+          },
+          "model_outdated": {
+            "type": "boolean",
+            "title": "Model Outdated",
+            "default": false
           }
         },
         "type": "object",
@@ -3977,6 +6873,25 @@
           "roll"
         ],
         "title": "InspectionSnapshot"
+      },
+      "LengthCheck": {
+        "properties": {
+          "tolerance_pct": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Tolerance Pct",
+            "default": 0.5
+          },
+          "tolerance_yd": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Tolerance Yd",
+            "default": 0.25
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "LengthCheck"
       },
       "LengthIn": {
         "properties": {
@@ -4024,9 +6939,29 @@
             "title": "Challan No"
           },
           "supplier_id": {
-            "type": "string",
-            "format": "uuid",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Supplier Id"
+          },
+          "supplier_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Name"
           },
           "buyer_id": {
             "type": "string",
@@ -4115,13 +7050,113 @@
         "type": "object",
         "required": [
           "challan_no",
-          "supplier_id",
           "buyer_id",
           "fabric_type",
           "received_at",
           "declared_rolls"
         ],
         "title": "LotCreate"
+      },
+      "LotDecisionIn": {
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "ACCEPT",
+              "ACCEPT_WITH_REJECTS",
+              "REJECT",
+              "INSPECT_ALL"
+            ],
+            "title": "Decision"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 3,
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "decision",
+          "reason"
+        ],
+        "title": "LotDecisionIn"
+      },
+      "LotDecisionOut": {
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "ACCEPT",
+              "ACCEPT_WITH_REJECTS",
+              "REJECT",
+              "INSPECT_ALL"
+            ],
+            "title": "Decision"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "lot_verdict": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "PENDING_SAMPLE",
+                  "ACCEPT",
+                  "HOLD_INSPECT_ALL",
+                  "ACCEPT_WITH_REJECTS",
+                  "REJECT"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lot Verdict"
+          }
+        },
+        "type": "object",
+        "required": [
+          "decision",
+          "reason",
+          "decided_by",
+          "decided_at",
+          "lot_verdict"
+        ],
+        "title": "LotDecisionOut"
       },
       "LotOut": {
         "properties": {
@@ -4258,6 +7293,326 @@
         ],
         "title": "LotOut"
       },
+      "LotRollVerdict": {
+        "properties": {
+          "roll_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Roll Id"
+          },
+          "roll_code": {
+            "type": "string",
+            "title": "Roll Code"
+          },
+          "inspection_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inspection Id"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "PASS",
+                  "FAIL",
+                  "BORDERLINE"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          },
+          "system_verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "System Verdict"
+          },
+          "final_verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Final Verdict"
+          },
+          "points_per_100": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Points Per 100"
+          }
+        },
+        "type": "object",
+        "required": [
+          "roll_id",
+          "roll_code",
+          "inspection_id",
+          "verdict",
+          "system_verdict",
+          "final_verdict",
+          "points_per_100"
+        ],
+        "title": "LotRollVerdict"
+      },
+      "LotRules": {
+        "properties": {
+          "min_sample_pct": {
+            "type": "number",
+            "maximum": 100.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Min Sample Pct",
+            "default": 10.0
+          },
+          "min_sample_rolls": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Min Sample Rolls",
+            "default": 1
+          },
+          "hold_if_fail_pct_over": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Hold If Fail Pct Over",
+            "default": 20.0
+          },
+          "reject_if_fail_pct_over": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Reject If Fail Pct Over",
+            "default": 50.0
+          },
+          "borderline_counts_as": {
+            "type": "string",
+            "enum": [
+              "fail",
+              "pass"
+            ],
+            "title": "Borderline Counts As",
+            "default": "fail"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "LotRules"
+      },
+      "LotRulesOut": {
+        "properties": {
+          "min_sample_pct": {
+            "type": "number",
+            "title": "Min Sample Pct"
+          },
+          "min_sample_rolls": {
+            "type": "integer",
+            "title": "Min Sample Rolls"
+          },
+          "hold_if_fail_pct_over": {
+            "type": "number",
+            "title": "Hold If Fail Pct Over"
+          },
+          "reject_if_fail_pct_over": {
+            "type": "number",
+            "title": "Reject If Fail Pct Over"
+          },
+          "borderline_counts_as": {
+            "type": "string",
+            "enum": [
+              "fail",
+              "pass"
+            ],
+            "title": "Borderline Counts As"
+          }
+        },
+        "type": "object",
+        "required": [
+          "min_sample_pct",
+          "min_sample_rolls",
+          "hold_if_fail_pct_over",
+          "reject_if_fail_pct_over",
+          "borderline_counts_as"
+        ],
+        "title": "LotRulesOut"
+      },
+      "LotVerdictOut": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING_SAMPLE",
+              "ACCEPT",
+              "HOLD_INSPECT_ALL",
+              "ACCEPT_WITH_REJECTS",
+              "REJECT"
+            ],
+            "title": "Status"
+          },
+          "required_sample": {
+            "type": "integer",
+            "title": "Required Sample"
+          },
+          "inspected": {
+            "type": "integer",
+            "title": "Inspected"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "fail_pct": {
+            "type": "number",
+            "title": "Fail Pct"
+          },
+          "total_rolls": {
+            "type": "integer",
+            "title": "Total Rolls"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/LotRulesOut"
+          },
+          "rolls": {
+            "items": {
+              "$ref": "#/components/schemas/LotRollVerdict"
+            },
+            "type": "array",
+            "title": "Rolls"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LotDecisionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "claim_eligible": {
+            "type": "boolean",
+            "title": "Claim Eligible",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "required_sample",
+          "inspected",
+          "failed",
+          "fail_pct",
+          "total_rolls",
+          "rules",
+          "rolls",
+          "decision"
+        ],
+        "title": "LotVerdictOut"
+      },
+      "MachineDetail": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Code"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "active": {
+            "type": "boolean",
+            "title": "Active",
+            "default": true
+          },
+          "calibration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Calibration"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "name",
+          "id"
+        ],
+        "title": "MachineDetail"
+      },
+      "MachineIn": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Code"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "active": {
+            "type": "boolean",
+            "title": "Active",
+            "default": true
+          },
+          "calibration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Calibration"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "name"
+        ],
+        "title": "MachineIn"
+      },
       "MachineOut": {
         "properties": {
           "id": {
@@ -4295,9 +7650,78 @@
             "minLength": 1,
             "title": "Cls"
           },
+          "frame": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frame"
+          },
+          "bbox_px": {
+            "anyOf": [
+              {
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array",
+                "maxItems": 4,
+                "minItems": 4
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bbox Px"
+          },
+          "line_scan_view_frame": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line Scan View Frame",
+            "description": "Newest visible strip when drawing on the assembled line-scan view."
+          },
+          "capture": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Capture"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "center_yd": {
-            "type": "number",
-            "minimum": 0.0,
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Center Yd"
           },
           "across_cm": {
@@ -4313,9 +7737,16 @@
             "title": "Across Cm"
           },
           "length_in": {
-            "type": "number",
-            "maximum": 2000.0,
-            "exclusiveMinimum": 0.0,
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 2000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Length In"
           },
           "note": {
@@ -4333,11 +7764,10 @@
         },
         "type": "object",
         "required": [
-          "cls",
-          "center_yd",
-          "length_in"
+          "cls"
         ],
-        "title": "ManualDefectIn"
+        "title": "ManualDefectIn",
+        "description": "A defect the detector missed. Preferably drawn: ``frame`` + ``bbox_px`` (a box in view pixels of\nthat frame, at the video's own scale) give the exact position and size, and ``capture`` (a photo\nof that frame) becomes its evidence photo. Otherwise ``center_yd`` + ``length_in``."
       },
       "MeOut": {
         "properties": {
@@ -4488,6 +7918,255 @@
         ],
         "title": "MeasurementIn"
       },
+      "MillScorecard": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country"
+          },
+          "rolls_inspected": {
+            "type": "integer",
+            "title": "Rolls Inspected"
+          },
+          "acceptance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acceptance"
+          },
+          "avg_points_per_100": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Points Per 100"
+          },
+          "claims": {
+            "type": "integer",
+            "title": "Claims"
+          },
+          "shortage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shortage"
+          },
+          "trend": {
+            "items": {
+              "$ref": "#/components/schemas/ScorecardMonth"
+            },
+            "type": "array",
+            "title": "Trend"
+          },
+          "mix": {
+            "items": {
+              "$ref": "#/components/schemas/ScorecardShare"
+            },
+            "type": "array",
+            "title": "Mix"
+          },
+          "deliveries": {
+            "items": {
+              "$ref": "#/components/schemas/ScorecardDelivery"
+            },
+            "type": "array",
+            "title": "Deliveries"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "country",
+          "rolls_inspected",
+          "acceptance",
+          "avg_points_per_100",
+          "claims",
+          "shortage",
+          "trend",
+          "mix",
+          "deliveries"
+        ],
+        "title": "MillScorecard"
+      },
+      "ModelEvaluationOut": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "framework": {
+            "type": "string",
+            "title": "Framework"
+          },
+          "epochs": {
+            "type": "integer",
+            "title": "Epochs"
+          },
+          "train_minutes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Train Minutes"
+          },
+          "classes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Classes"
+          },
+          "matching": {
+            "type": "string",
+            "title": "Matching"
+          },
+          "thresholds_from": {
+            "type": "string",
+            "title": "Thresholds From"
+          },
+          "tiles": {
+            "type": "integer",
+            "title": "Tiles"
+          },
+          "defects": {
+            "type": "integer",
+            "title": "Defects"
+          },
+          "found_any_class": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Found Any Class"
+          },
+          "found_right_class": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Found Right Class"
+          },
+          "defect_boxes": {
+            "type": "integer",
+            "title": "Defect Boxes"
+          },
+          "precision": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Precision"
+          },
+          "false_alarms": {
+            "type": "integer",
+            "title": "False Alarms"
+          },
+          "false_alarms_per_100_tiles": {
+            "type": "number",
+            "title": "False Alarms Per 100 Tiles"
+          },
+          "nondefects": {
+            "type": "integer",
+            "title": "Nondefects"
+          },
+          "nondefects_called_defect": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nondefects Called Defect"
+          },
+          "per_class": {
+            "items": {
+              "$ref": "#/components/schemas/ClassResultOut"
+            },
+            "type": "array",
+            "title": "Per Class"
+          },
+          "per_source": {
+            "items": {
+              "$ref": "#/components/schemas/SourceResultOut"
+            },
+            "type": "array",
+            "title": "Per Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model",
+          "framework",
+          "epochs",
+          "train_minutes",
+          "classes",
+          "matching",
+          "thresholds_from",
+          "tiles",
+          "defects",
+          "found_any_class",
+          "found_right_class",
+          "defect_boxes",
+          "precision",
+          "false_alarms",
+          "false_alarms_per_100_tiles",
+          "nondefects",
+          "nondefects_called_defect",
+          "per_class",
+          "per_source"
+        ],
+        "title": "ModelEvaluationOut",
+        "description": "The trained detector measured on the held-out test split (never seen in training)."
+      },
       "NamedRef": {
         "properties": {
           "id": {
@@ -4512,24 +8191,155 @@
         ],
         "title": "NamedRef"
       },
-      "NotImplementedOut": {
+      "PreviewDefect": {
         "properties": {
-          "detail": {
+          "cls": {
             "type": "string",
-            "title": "Detail"
+            "title": "Cls",
+            "default": "stain"
           },
-          "planned_milestone": {
-            "type": "string",
-            "title": "Planned Milestone"
+          "start_yd": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Start Yd"
+          },
+          "end_yd": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "End Yd"
+          },
+          "across_start_cm": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Across Start Cm",
+            "default": 10
+          },
+          "across_end_cm": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Across End Cm",
+            "default": 11
+          },
+          "length_in": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Length In"
           }
         },
         "type": "object",
         "required": [
-          "detail",
-          "planned_milestone"
+          "start_yd",
+          "end_yd",
+          "length_in"
         ],
-        "title": "NotImplementedOut",
-        "description": "Returned (HTTP 501) by contract-v0 endpoints that are not built yet."
+        "title": "PreviewDefect"
+      },
+      "PreviewIn": {
+        "properties": {
+          "rules": {
+            "$ref": "#/components/schemas/RuleProfile"
+          },
+          "length_yd": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Length Yd"
+          },
+          "width_in": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Width In"
+          },
+          "defects": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewDefect"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "title": "Defects"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rules",
+          "length_yd",
+          "width_in"
+        ],
+        "title": "PreviewIn"
+      },
+      "ProfileIn": {
+        "properties": {
+          "buyer_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buyer Id"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/RuleProfile"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rules"
+        ],
+        "title": "ProfileIn"
+      },
+      "ProfileOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "buyer_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buyer Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/RuleProfile"
+          },
+          "rules_hash": {
+            "type": "string",
+            "title": "Rules Hash"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "buyer_id",
+          "name",
+          "version",
+          "status",
+          "rules",
+          "rules_hash"
+        ],
+        "title": "ProfileOut"
       },
       "PromoteIn": {
         "properties": {
@@ -4608,6 +8418,23 @@
           "active"
         ],
         "title": "ProviderAvailabilityOut"
+      },
+      "ProviderIn": {
+        "properties": {
+          "provider_id": {
+            "type": "string",
+            "enum": [
+              "simulated",
+              "local_model"
+            ],
+            "title": "Provider Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider_id"
+        ],
+        "title": "ProviderIn"
       },
       "ProviderInfoOut": {
         "properties": {
@@ -4697,6 +8524,78 @@
           "to_cls"
         ],
         "title": "ReclassifyIn"
+      },
+      "RegistrationSuggestions": {
+        "properties": {
+          "challan_no": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Challan No"
+          },
+          "order_ref": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Order Ref"
+          },
+          "fabric_type": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Fabric Type"
+          },
+          "colour": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Colour"
+          },
+          "mill_roll_no": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Mill Roll No"
+          },
+          "dye_lot": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Dye Lot"
+          },
+          "declared_length_yd": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Declared Length Yd"
+          },
+          "declared_width_in": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Declared Width In"
+          }
+        },
+        "type": "object",
+        "required": [
+          "challan_no",
+          "order_ref",
+          "fabric_type",
+          "colour",
+          "mill_roll_no",
+          "dye_lot",
+          "declared_length_yd",
+          "declared_width_in"
+        ],
+        "title": "RegistrationSuggestions"
       },
       "RejectIn": {
         "properties": {
@@ -4864,6 +8763,159 @@
         ],
         "title": "RollCreate"
       },
+      "RollDetails": {
+        "properties": {
+          "mill_roll_no": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Mill Roll No"
+          },
+          "dye_lot": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dye Lot"
+          },
+          "declared_length_yd": {
+            "type": "number",
+            "maximum": 2000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Declared Length Yd"
+          },
+          "declared_width_in": {
+            "type": "number",
+            "maximum": 200.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Declared Width In"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mill_roll_no",
+          "declared_length_yd",
+          "declared_width_in"
+        ],
+        "title": "RollDetails"
+      },
+      "RollListItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "lot_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Lot Id"
+          },
+          "roll_code": {
+            "type": "string",
+            "title": "Roll Code"
+          },
+          "mill_roll_no": {
+            "type": "string",
+            "title": "Mill Roll No"
+          },
+          "dye_lot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dye Lot"
+          },
+          "declared_length_yd": {
+            "type": "number",
+            "title": "Declared Length Yd"
+          },
+          "declared_width_in": {
+            "type": "number",
+            "title": "Declared Width In"
+          },
+          "gsm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gsm"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "registered",
+              "in_inspection",
+              "inspected",
+              "on_hold",
+              "released",
+              "returned"
+            ],
+            "title": "Status"
+          },
+          "selected_for_inspection": {
+            "type": "boolean",
+            "title": "Selected For Inspection"
+          },
+          "label_printed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Printed At"
+          },
+          "is_sample_data": {
+            "type": "boolean",
+            "title": "Is Sample Data"
+          },
+          "supervisor_decision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supervisor Decision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "lot_id",
+          "roll_code",
+          "mill_roll_no",
+          "dye_lot",
+          "declared_length_yd",
+          "declared_width_in",
+          "gsm",
+          "status",
+          "selected_for_inspection",
+          "label_printed_at",
+          "is_sample_data",
+          "supervisor_decision"
+        ],
+        "title": "RollListItem"
+      },
       "RollOut": {
         "properties": {
           "id": {
@@ -4964,6 +9016,204 @@
         ],
         "title": "RollOut"
       },
+      "RollVideoBatch": {
+        "properties": {
+          "rolls": {
+            "items": {
+              "$ref": "#/components/schemas/RollVideoBatchItem"
+            },
+            "type": "array",
+            "maxItems": 10000,
+            "minItems": 1,
+            "title": "Rolls"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rolls"
+        ],
+        "title": "RollVideoBatch"
+      },
+      "RollVideoBatchItem": {
+        "properties": {
+          "mill_roll_no": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Mill Roll No"
+          },
+          "dye_lot": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dye Lot"
+          },
+          "declared_length_yd": {
+            "type": "number",
+            "maximum": 2000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Declared Length Yd"
+          },
+          "declared_width_in": {
+            "type": "number",
+            "maximum": 200.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Declared Width In"
+          },
+          "simulated": {
+            "type": "boolean",
+            "title": "Simulated",
+            "default": false
+          },
+          "upload_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Upload Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mill_roll_no",
+          "declared_length_yd",
+          "declared_width_in",
+          "upload_id"
+        ],
+        "title": "RollVideoBatchItem"
+      },
+      "RollVideoPreview": {
+        "properties": {
+          "upload_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Upload Id"
+          },
+          "seconds": {
+            "type": "number",
+            "title": "Seconds"
+          },
+          "width_px": {
+            "type": "integer",
+            "title": "Width Px"
+          },
+          "height_px": {
+            "type": "integer",
+            "title": "Height Px"
+          },
+          "mill_roll_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mill Roll No"
+          },
+          "declared_length_yd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Declared Length Yd"
+          },
+          "declared_width_in": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Declared Width In"
+          },
+          "dye_lot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dye Lot"
+          },
+          "simulated": {
+            "type": "boolean",
+            "title": "Simulated"
+          }
+        },
+        "type": "object",
+        "required": [
+          "upload_id",
+          "seconds",
+          "width_px",
+          "height_px",
+          "mill_roll_no",
+          "declared_length_yd",
+          "declared_width_in",
+          "dye_lot",
+          "simulated"
+        ],
+        "title": "RollVideoPreview"
+      },
+      "RollVideoRegistration": {
+        "properties": {
+          "mill_roll_no": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Mill Roll No"
+          },
+          "dye_lot": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dye Lot"
+          },
+          "declared_length_yd": {
+            "type": "number",
+            "maximum": 2000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Declared Length Yd"
+          },
+          "declared_width_in": {
+            "type": "number",
+            "maximum": 200.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Declared Width In"
+          },
+          "simulated": {
+            "type": "boolean",
+            "title": "Simulated",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "mill_roll_no",
+          "declared_length_yd",
+          "declared_width_in"
+        ],
+        "title": "RollVideoRegistration"
+      },
       "RollsBulkCreate": {
         "properties": {
           "rolls": {
@@ -4981,6 +9231,202 @@
           "rolls"
         ],
         "title": "RollsBulkCreate"
+      },
+      "RuleProfile": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "default": "Default 4-point"
+          },
+          "length_bands_in": {
+            "items": {
+              "prefixItems": [
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                {
+                  "type": "integer"
+                }
+              ],
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "type": "array",
+            "title": "Length Bands In",
+            "default": [
+              [
+                3.0,
+                1
+              ],
+              [
+                6.0,
+                2
+              ],
+              [
+                9.0,
+                3
+              ],
+              [
+                null,
+                4
+              ]
+            ]
+          },
+          "hole_bands_in": {
+            "items": {
+              "prefixItems": [
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                {
+                  "type": "integer"
+                }
+              ],
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "type": "array",
+            "title": "Hole Bands In",
+            "default": [
+              [
+                1.0,
+                2
+              ],
+              [
+                null,
+                4
+              ]
+            ]
+          },
+          "length_rounding_in": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Length Rounding In",
+            "default": 0.01
+          },
+          "max_points_per_yard": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Max Points Per Yard",
+            "default": 4
+          },
+          "continuous": {
+            "$ref": "#/components/schemas/ContinuousRule",
+            "default": {
+              "enabled": true,
+              "min_along_in": 36.0,
+              "points_per_yard": 4,
+              "classes_always": [
+                "shade_bar"
+              ]
+            }
+          },
+          "selvage_exclusion": {
+            "$ref": "#/components/schemas/SelvageRule",
+            "default": {
+              "enabled": true,
+              "distance_in": 1.0,
+              "rule": "entirely_within"
+            }
+          },
+          "threshold_per_100": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Threshold Per 100",
+            "default": 40.0
+          },
+          "borderline": {
+            "$ref": "#/components/schemas/BorderlineBand",
+            "default": {
+              "below": 2.0,
+              "above": 2.0
+            }
+          },
+          "per100_rounding": {
+            "type": "integer",
+            "maximum": 6.0,
+            "minimum": 0.0,
+            "title": "Per100 Rounding",
+            "default": 2
+          },
+          "width_basis": {
+            "type": "string",
+            "enum": [
+              "declared",
+              "measured",
+              "cuttable"
+            ],
+            "title": "Width Basis",
+            "default": "declared"
+          },
+          "length_basis": {
+            "type": "string",
+            "enum": [
+              "inspected",
+              "declared"
+            ],
+            "title": "Length Basis",
+            "default": "inspected"
+          },
+          "length_check": {
+            "$ref": "#/components/schemas/LengthCheck",
+            "default": {
+              "tolerance_pct": 0.5,
+              "tolerance_yd": 0.25
+            }
+          },
+          "width_check": {
+            "$ref": "#/components/schemas/WidthCheck",
+            "default": {
+              "tolerance_in": 0.5
+            }
+          },
+          "lot": {
+            "$ref": "#/components/schemas/LotRules",
+            "default": {
+              "min_sample_pct": 10.0,
+              "min_sample_rolls": 1,
+              "hold_if_fail_pct_over": 20.0,
+              "reject_if_fail_pct_over": 50.0,
+              "borderline_counts_as": "fail"
+            }
+          },
+          "cutting": {
+            "$ref": "#/components/schemas/CuttingPolicy",
+            "default": {
+              "min_points_to_cut": 2,
+              "margin_in": 2.0,
+              "min_piece_yd": 1.0
+            }
+          },
+          "report_title": {
+            "type": "string",
+            "title": "Report Title",
+            "default": "4-point inspection report"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "RuleProfile"
       },
       "RuleProfileSummary": {
         "properties": {
@@ -5033,6 +9479,119 @@
           "threshold_per_100"
         ],
         "title": "RuleProfileSummary"
+      },
+      "RunOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "machine_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Machine Id"
+          },
+          "inspection_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inspection Id"
+          },
+          "inputs": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Inputs"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "machine_id",
+          "inspection_id",
+          "inputs",
+          "result",
+          "error",
+          "created_at",
+          "started_at",
+          "completed_at"
+        ],
+        "title": "RunOut"
       },
       "SamplingPlanOut": {
         "properties": {
@@ -5122,6 +9681,85 @@
         ],
         "title": "SamplingSuggestionOut"
       },
+      "ScheduleIn": {
+        "properties": {
+          "dataset_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Dataset Ids"
+          },
+          "provider_id": {
+            "type": "string",
+            "enum": [
+              "simulated",
+              "local_model"
+            ],
+            "title": "Provider Id",
+            "default": "simulated"
+          },
+          "preset": {
+            "type": "string",
+            "enum": [
+              "perfect",
+              "realistic"
+            ],
+            "title": "Preset",
+            "default": "realistic"
+          },
+          "seed": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Seed",
+            "default": 42
+          },
+          "machine_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Machine Id"
+          },
+          "min_recall": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Min Recall",
+            "default": 0.8
+          },
+          "max_false_alarms": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Max False Alarms",
+            "default": 0
+          },
+          "max_score_delta": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Max Score Delta",
+            "default": 2.0
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "dataset_ids"
+        ],
+        "title": "ScheduleIn"
+      },
       "ScoreSummary": {
         "properties": {
           "provisional_points": {
@@ -5209,9 +9847,25 @@
             ],
             "title": "Confirmed Verdict"
           },
+          "verdict_settled": {
+            "type": "boolean",
+            "title": "Verdict Settled",
+            "default": false
+          },
           "yards_inspected": {
             "type": "number",
             "title": "Yards Inspected"
+          },
+          "at_frame": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At Frame"
           },
           "coverage_pct": {
             "type": "number",
@@ -5267,6 +9921,232 @@
           "coverage_pct"
         ],
         "title": "ScoreSummary"
+      },
+      "ScorecardDelivery": {
+        "properties": {
+          "lot_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Lot Id"
+          },
+          "challan": {
+            "type": "string",
+            "title": "Challan"
+          },
+          "received": {
+            "type": "string",
+            "format": "date",
+            "title": "Received"
+          },
+          "fabric": {
+            "type": "string",
+            "title": "Fabric"
+          },
+          "passed": {
+            "type": "integer",
+            "title": "Passed"
+          },
+          "review": {
+            "type": "integer",
+            "title": "Review"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "avg_points_per_100": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Points Per 100"
+          },
+          "shortage_yd": {
+            "type": "number",
+            "title": "Shortage Yd"
+          },
+          "claims": {
+            "type": "integer",
+            "title": "Claims"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "review",
+              "rejected"
+            ],
+            "title": "Status"
+          },
+          "lot_decision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ACCEPT",
+                  "ACCEPT_WITH_REJECTS",
+                  "REJECT",
+                  "INSPECT_ALL"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lot Decision"
+          },
+          "claim_eligible": {
+            "type": "boolean",
+            "title": "Claim Eligible",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "lot_id",
+          "challan",
+          "received",
+          "fabric",
+          "passed",
+          "review",
+          "failed",
+          "avg_points_per_100",
+          "shortage_yd",
+          "claims",
+          "status"
+        ],
+        "title": "ScorecardDelivery"
+      },
+      "ScorecardMonth": {
+        "properties": {
+          "month": {
+            "type": "string",
+            "title": "Month"
+          },
+          "avg_points_per_100": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Points Per 100"
+          },
+          "rolls": {
+            "type": "integer",
+            "title": "Rolls"
+          }
+        },
+        "type": "object",
+        "required": [
+          "month",
+          "avg_points_per_100",
+          "rolls"
+        ],
+        "title": "ScorecardMonth"
+      },
+      "ScorecardShare": {
+        "properties": {
+          "cls": {
+            "type": "string",
+            "title": "Cls"
+          },
+          "share": {
+            "type": "number",
+            "title": "Share"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cls",
+          "share"
+        ],
+        "title": "ScorecardShare"
+      },
+      "SelvageRule": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "distance_in": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Distance In",
+            "default": 1.0
+          },
+          "rule": {
+            "type": "string",
+            "enum": [
+              "entirely_within",
+              "center_within"
+            ],
+            "title": "Rule",
+            "default": "entirely_within"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SelvageRule"
+      },
+      "SourceResultOut": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "tiles": {
+            "type": "integer",
+            "title": "Tiles"
+          },
+          "defects": {
+            "type": "integer",
+            "title": "Defects"
+          },
+          "found_any_class": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Found Any Class"
+          },
+          "found_right_class": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Found Right Class"
+          },
+          "false_alarms_per_100_tiles": {
+            "type": "number",
+            "title": "False Alarms Per 100 Tiles"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "tiles",
+          "defects",
+          "found_any_class",
+          "found_right_class",
+          "false_alarms_per_100_tiles"
+        ],
+        "title": "SourceResultOut"
       },
       "SourceSpec": {
         "properties": {
@@ -5771,6 +10651,19 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WidthCheck": {
+        "properties": {
+          "tolerance_in": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Tolerance In",
+            "default": 0.5
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "WidthCheck"
       },
       "WorkerStatus": {
         "properties": {

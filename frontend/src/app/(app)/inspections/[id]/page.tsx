@@ -3,13 +3,18 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ProviderBadge } from "@/components/badges";
+import { InspectionEvidenceTools, MeasurementPanel } from "@/components/InspectionOperations";
 import { Button, inputClass } from "@/components/form";
 import { Lightbox, largePhoto } from "@/components/Lightbox";
 import { api, hasPerm, idempotencyKey, type Defect, type Inspection } from "@/lib/api/client";
 import { errorDetail, useDefects, useInspection, useMe } from "@/lib/api/hooks";
+import { Card, CardTitle, ghostBtn, primaryBtn, useBi } from "@/components/screenKit";
+
+const DefectHeatmap = dynamic(() => import("@/components/charts/DefectHeatmap"), { ssr: false });
 
 const VERDICT_STYLE: Record<string, string> = {
   PASS: "bg-green-700 text-white",
@@ -22,32 +27,79 @@ const GALLERY_BORDER: Record<string, string> = {
   pending: "border-red-500",
   rejected: "border-slate-300 opacity-70",
 };
+function decisionDraft(id: string): {choice?: string; reason?: string} {
+  try {
+    const draft = JSON.parse(sessionStorage.getItem(`threadeye.decision.${id}`) ?? "{}");
+    return {
+      choice: ["ACCEPT", "ACCEPT_WITH_CLAIM", "REJECT"].includes(draft.choice) ? draft.choice : undefined,
+      reason: typeof draft.reason === "string" ? draft.reason : undefined,
+    };
+  } catch {return {};}
+}
+
 function DecisionPanel({ id, insp }: { id: string; insp: Inspection }) {
   const t = useTranslations();
+  const bi = useBi();
   const queryClient = useQueryClient();
+  const deliveryDialog = useRef<HTMLDialogElement>(null);
+  const lotId = insp.roll.lot_id;
   const systemVerdict = insp.system_verdict ?? "";
-  const [choice, setChoice] = useState<string>(insp.final_verdict ?? (systemVerdict === "PASS" ? "ACCEPT" : "REJECT"));
-  const [reason, setReason] = useState("");
+  const locked = !!insp.final_verdict;
+  const [choice, setChoice] = useState<string>(() => insp.final_verdict ?? decisionDraft(id).choice ?? (systemVerdict === "PASS" ? "ACCEPT" : "REJECT"));
+  const [reason, setReason] = useState(() => insp.decision_reason ?? decisionDraft(id).reason ?? "");
+  function edit(nextChoice: string, nextReason: string) {
+    setChoice(nextChoice); setReason(nextReason);
+    try {sessionStorage.setItem(`threadeye.decision.${id}`, JSON.stringify({choice: nextChoice, reason: nextReason}));} catch { /* Storage can be disabled by the browser. */ }
+  }
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const override = (systemVerdict === "PASS" && choice === "REJECT") || (systemVerdict === "FAIL" && choice === "ACCEPT");
+  async function promptForDeliveryDecision() {
+    try {
+      const { data: lot } = await api.GET("/api/v1/lots/{lot_id}/verdict", {
+        params: { path: { lot_id: lotId } },
+        cache: "no-store",
+      });
+      if (!lot) return;
+      queryClient.setQueryData(["lot-verdict", lotId], lot);
+      const decisionPending = !lot.decision || lot.decision.decision === "INSPECT_ALL";
+      if (decisionPending && lot.inspected === lot.total_rolls && lot.rolls.length === lot.total_rolls
+        && lot.rolls.some((roll) => roll.inspection_id === id)
+        && lot.rolls.every((roll) => roll.final_verdict)) {
+        deliveryDialog.current?.showModal();
+      }
+    } catch {
+      // The roll decision is already saved. The delivery remains accessible from its page.
+    }
+  }
   async function save() {
+    if (locked || saving) return;
     setSaving(true);
     setSaved(false);
     setError(null);
-    const { data, error: err, response } = await api.POST("/api/v1/inspections/{inspection_id}/decision", {
-      params: { path: { inspection_id: id } },
-      headers: { "Idempotency-Key": idempotencyKey() },
-      body: { final_verdict: choice as "ACCEPT" | "ACCEPT_WITH_CLAIM" | "REJECT", reason: reason.trim() },
-    });
-    setSaving(false);
-    if (data) {
-      queryClient.setQueryData(["inspection", id], data);
-      setSaved(true);
-      setReason("");
-    } else setError(errorDetail(err, response.status));
+    try {
+      const { data, error: err, response } = await api.POST("/api/v1/inspections/{inspection_id}/decision", {
+        params: { path: { inspection_id: id } },
+        headers: { "Idempotency-Key": idempotencyKey() },
+        body: { final_verdict: choice as "ACCEPT" | "ACCEPT_WITH_CLAIM" | "REJECT", reason: reason.trim() },
+      });
+      if (data) {
+        queryClient.setQueryData(["inspection", id], data);
+        void Promise.all([["inspections"], ["lot-verdict"], ["lot-rolls"]].map(
+          (queryKey) => queryClient.invalidateQueries({ queryKey }),
+        ));
+        setSaved(true);
+        try {sessionStorage.removeItem(`threadeye.decision.${id}`);} catch { /* Optional draft storage. */ }
+        void promptForDeliveryDecision();
+      } else {
+        setError(errorDetail(err, response.status));
+        if (response.status === 409) await queryClient.invalidateQueries({queryKey: ["inspection", id]});
+      }
+    } catch {setError(t("verdict.saveError"));}
+    finally {setSaving(false);}
   }
+
   return (
     <section className="space-y-2 rounded-lg border border-slate-200 bg-white p-4" data-testid="decision">
       <h2 className="font-semibold">{t("verdict.decision")}</h2>
@@ -65,28 +117,50 @@ function DecisionPanel({ id, insp }: { id: string; insp: Inspection }) {
       <div className="flex flex-wrap gap-3">
         {["ACCEPT", "ACCEPT_WITH_CLAIM", "REJECT"].map((v) => (
           <label key={v} className="flex items-center gap-1 text-sm">
-            <input type="radio" name="decision" value={v} checked={choice === v} onChange={() => setChoice(v)} />
+            <input type="radio" name="decision" value={v} checked={(locked ? insp.final_verdict : choice) === v} disabled={locked || saving} onChange={() => edit(v, reason)} />
             {t(`verdicts.${v}`)}
           </label>
         ))}
       </div>
       <textarea
-        value={reason}
-        onChange={(e) => setReason(e.target.value)}
+        value={locked ? (insp.decision_reason ?? "") : reason}
+        disabled={locked || saving}
+        aria-label={t("verdict.reason")}
+        onChange={(e) => edit(choice, e.target.value)}
         placeholder={t("verdict.reason")}
         className={inputClass}
         rows={2}
       />
-      {override && <p className="text-xs font-semibold text-amber-800">{t("verdict.override")}</p>}
+      {!locked && override && <p className="text-xs font-semibold text-amber-800">{t("verdict.override")}</p>}
       {error && <p className="text-sm text-red-700">{error}</p>}
-      <Button onClick={() => void save()} disabled={saving || reason.trim().length < 3}>
-        {saving ? t("live.saving") : insp.final_verdict ? t("verdict.change") : t("verdict.decide")}
-      </Button>
+      {locked ? <p className="text-sm text-slate-500" data-testid="decision-locked">{t("verdict.locked")}</p> :
+        <Button onClick={() => void save()} disabled={saving || reason.trim().length < 3}>
+          {saving ? t("live.saving") : t("verdict.decide")}
+        </Button>}
+
+      <dialog ref={deliveryDialog} aria-labelledby="delivery-decision-prompt-title"
+        className="m-auto w-[calc(100%-2rem)] max-w-md rounded-lg border border-(--te-line) bg-(--te-linen-card) p-5 text-(--te-ink) backdrop:bg-black/40">
+        <h2 id="delivery-decision-prompt-title" className="font-semibold">
+          {bi("All roll decisions are recorded", "সব রোলের সিদ্ধান্ত রেকর্ড হয়েছে")}
+        </h2>
+        <p className="my-3 text-sm">
+          {bi(`Record the decision for delivery ${insp.roll.challan_no}.`, `${insp.roll.challan_no} চালানের সিদ্ধান্ত রেকর্ড করুন।`)}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Link href={`/lots/${lotId}#lot-decision`} className={primaryBtn} onClick={() => deliveryDialog.current?.close()}>
+            {bi("Open delivery decision", "চালানের সিদ্ধান্ত খুলুন")}
+          </Link>
+          <form method="dialog">
+            <button className={ghostBtn}>{bi("Later", "পরে")}</button>
+          </form>
+        </div>
+      </dialog>
     </section>
   );
 }
 
 export default function VerdictPage() {
+  const bi = useBi();
   const { id } = useParams<{ id: string }>();
   const t = useTranslations();
   const { data: me } = useMe();
@@ -98,9 +172,11 @@ export default function VerdictPage() {
   if (!insp) return <p className="text-slate-500">{t("common.loading")}</p>;
 
   const r = insp.roll;
+  // After the verdict, a defect still pending was left undecided because it could not change the verdict.
+  const statusOf = (d: Defect) => t(`dstatus.${d.status === "pending" && insp.finalized_at ? "unreviewed" : d.status}`);
   const real = defects.filter((d) => d.kind === "defect").sort((a, b) => a.center_yd - b.center_yd);
   const ignored = defects.filter((d) => d.kind === "nondefect");
-  const cells = Object.entries(insp.score?.cells ?? {})
+  const cells = Object.entries(insp.verdict_cells ?? insp.score?.cells ?? {})
     .map(([k, v]) => [Number(k), v] as const)
     .sort((a, b) => a[0] - b[0]);
   const ignoredCounts = ignored.reduce<Record<string, number>>((acc, d) => {
@@ -149,6 +225,15 @@ export default function VerdictPage() {
               })}
             </p>
             <p className="text-sm text-slate-500">{t("verdict.yards", { yd: (insp.yards_inspected ?? 0).toFixed(2) })}</p>
+            {insp.unreviewed > 0 && (
+              <p className="text-sm text-amber-800" data-testid="unreviewed">
+                {t("verdict.unreviewed", {
+                  n: insp.unreviewed,
+                  low: insp.points_total ?? 0,
+                  high: insp.points_if_all_confirmed ?? insp.points_total ?? 0,
+                })}
+              </p>
+            )}
             {insp.system_verdict === "BORDERLINE" && !insp.final_verdict && (
               <p className="font-semibold text-amber-800">{t("verdict.needSup")}</p>
             )}
@@ -182,8 +267,14 @@ export default function VerdictPage() {
       )}
 
       {insp.system_verdict && hasPerm(me, "verdict.decide") && (
-        <DecisionPanel id={id} insp={insp} />
+        <DecisionPanel key={id} id={id} insp={insp} />
       )}
+
+      <MeasurementPanel inspection={insp}/>
+      <InspectionEvidenceTools inspection={insp} defects={real}/>
+      <Card><CardTitle>{bi("Confirmed defect distribution", "নিশ্চিত ত্রুটির বিস্তার")}</CardTitle>
+        <DefectHeatmap defects={defects} lengthYd={insp.yards_inspected ?? r.declared_length_yd}/>
+      </Card>
 
       {cells.length > 0 && (
         <section className="space-y-2 rounded-lg border border-slate-200 bg-white p-4">
@@ -208,7 +299,7 @@ export default function VerdictPage() {
         {zoomed?.crop_url && (
           <Lightbox src={largePhoto(zoomed.crop_url)} alt={zoomed.defect_no} onClose={() => setZoomed(null)}>
             <p className="font-semibold">
-              {zoomed.defect_no} · {t(`cls.${zoomed.current_cls}`)} ({t(`dstatus.${zoomed.status}`)})
+              {zoomed.defect_no} · {t(`cls.${zoomed.current_cls}`)} ({statusOf(zoomed)})
             </p>
             <p className="text-slate-600">
               {t("live.at", { yd: zoomed.center_yd.toFixed(2) })} · {t("live.size", { len: zoomed.length_in.toFixed(2) })}
@@ -248,7 +339,7 @@ export default function VerdictPage() {
                   {t("live.at", { yd: d.center_yd.toFixed(2) })} · {t("live.size", { len: d.length_in.toFixed(2) })}
                 </p>
                 <p>
-                  {t(`dstatus.${d.status}`)}
+                  {statusOf(d)}
                   {d.status !== "rejected" && d.points !== null && d.points !== undefined && ` · ${t("live.pts", { n: d.points })}`}
                 </p>
               </div>
@@ -266,7 +357,7 @@ export default function VerdictPage() {
             <div className="space-y-1">
               <p className="font-semibold">
                 {picked.defect_no} · {t(`cls.${picked.nondefect_category ?? picked.current_cls}`)} ·{" "}
-                {t(`dstatus.${picked.status}`)}
+                {statusOf(picked)}
               </p>
               <p>
                 {t("live.at", { yd: picked.center_yd.toFixed(2) })} · {t("live.size", { len: picked.length_in.toFixed(2) })}
@@ -306,7 +397,7 @@ export default function VerdictPage() {
                 <td className="px-3 py-1.5 font-mono">{d.center_yd.toFixed(2)}</td>
                 <td className="px-3 py-1.5 font-mono">{d.length_in.toFixed(2)}</td>
                 <td className="px-3 py-1.5">
-                  {t(`dstatus.${d.status}`)}
+                  {statusOf(d)}
                   {d.reject_reason && ` (${t(`reasons.${d.reject_reason}`)})`}
                 </td>
                 <td className="px-3 py-1.5 font-mono">{d.status === "rejected" ? "–" : d.points ?? "–"}</td>
