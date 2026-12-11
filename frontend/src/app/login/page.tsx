@@ -18,6 +18,7 @@ export default function LoginPage() {
   const queryClient = useQueryClient();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const theme = useTheme();
@@ -75,18 +76,34 @@ export default function LoginPage() {
               className="mt-1 w-full rounded-md border border-(--te-line) bg-white px-3 py-2 focus:border-brand-teal focus:outline-none"
             />
           </label>
-          <label className="block">
-            <span className="text-sm text-(--te-ink-soft)">{t("login.password")}</span>
-            <input
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="mt-1 w-full rounded-md border border-(--te-line) bg-white px-3 py-2 focus:border-brand-teal focus:outline-none"
-            />
-          </label>
+          <div>
+            <label htmlFor="login-password" className="text-sm text-(--te-ink-soft)">{t("login.password")}</label>
+            <div className="relative mt-1">
+              <input
+                id="login-password"
+                name="password"
+                type={showPassword ? "text" : "password"}
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full rounded-md border border-(--te-line) bg-white py-2 pr-12 pl-3 focus:border-brand-teal focus:outline-none"
+              />
+              <button
+                type="button"
+                aria-label={t(showPassword ? "login.hidePassword" : "login.showPassword")}
+                aria-controls="login-password"
+                onClick={() => setShowPassword((shown) => !shown)}
+                className="absolute inset-y-1 right-1 grid w-9 place-items-center rounded text-slate-600 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-brand-teal"
+              >
+                <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z" />
+                  <circle cx="12" cy="12" r="2.5" />
+                  {showPassword && <path d="m4 4 16 16" />}
+                </svg>
+              </button>
+            </div>
+          </div>
           {error && (
             <p role="alert" className="text-sm text-red-700">
               {error}

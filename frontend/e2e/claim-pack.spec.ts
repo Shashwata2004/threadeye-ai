@@ -23,7 +23,7 @@ async function mockClaims(page: Page, eligible: boolean, role = "merchandiser") 
     if (path.endsWith("/verdict") || path.endsWith("/decision")) {
       if (route.request().method() === "POST") state.decision = route.request().postDataJSON().decision;
       return route.fulfill({json: {status: "ACCEPT", required_sample: 1, inspected: 2, failed: 0, fail_pct: 0, total_rolls: 2,
-        rules: {hold_if_fail_pct_over: 20, reject_if_fail_pct_over: 50}, rolls: [], claim_eligible: false,
+        rules: {hold_if_fail_pct_over: 20, reject_if_fail_pct_over: 50}, rolls: [{final_verdict: "ACCEPT"}, {final_verdict: "ACCEPT"}], claim_eligible: false,
         decision: state.decision ? {decision: state.decision, reason: "Checked sample", decided_by: "QC supervisor"} : null}});
     }
     if (path.endsWith("/sampling-suggestion")) return route.fulfill({status: 404, json: {detail: "mock unavailable"}});
@@ -41,7 +41,7 @@ for (const locale of ["bn", "en"]) {
     expect(state.requests).toBe(0);
     await page.getByRole("link", {name: locale === "bn" ? "চালানের সিদ্ধান্ত দিন" : "Record delivery decision"}).click();
     await expect(page).toHaveURL(/\/lots\/lot-1#lot-decision$/);
-    await expect(page.locator("#lot-decision")).toContainText(locale === "bn" ? "পুরো চালানের সিদ্ধান্ত" : "whole delivery");
+    await expect(page.locator("#lot-decision")).toContainText(locale === "bn" ? "পুরো চালানের" : "entire challan");
     await page.getByTestId("lot-decision-choice").selectOption("ACCEPT");
     await page.getByTestId("lot-decision-reason").fill("Checked sample");
     await page.locator("#lot-decision button").last().click();

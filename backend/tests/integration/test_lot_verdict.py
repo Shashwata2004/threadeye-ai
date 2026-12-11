@@ -84,22 +84,39 @@ def test_lot_verdict_follows_the_rolls_and_a_supervisor_decides(client: TestClie
     denied = client.post(f"/api/v1/lots/{lot_id}/decision", json={"decision": "ACCEPT", "reason": "x" * 5})
     assert denied.status_code == 403
     login(client, "supervisor")
-    r = client.post(f"/api/v1/lots/{lot_id}/decision", json={"decision": "ACCEPT", "reason": "sample passed"})
+    url = f"/api/v1/lots/{lot_id}/decision"
+    acceptance = {"decision": "ACCEPT", "reason": "both rolls accepted"}
+    assert client.post(url, json=acceptance).status_code == 409
+    instruction = client.post(url, json={"decision": "INSPECT_ALL", "reason": "review every roll"})
+    assert instruction.status_code == 200
+    assert instruction.json()["decision"]["decision"] == "INSPECT_ALL"
+    second_id = _inspect_to_verdict(client, codes[1])
+    login(client, "supervisor")
+    assert client.post(url, json=acceptance).status_code == 409  # Automatic verdict alone is insufficient.
+    assert (
+        client.post(
+            f"/api/v1/inspections/{second_id}/decision", json={"final_verdict": "ACCEPT", "reason": "minor, ok"}
+        ).status_code
+        == 200
+    )
+    for viewer in ("inspector", "supervisor", "admin"):
+        login(client, viewer)
+        r = client.get(f"/api/v1/rolls?code={codes[1]}")
+        (selected,) = r.json()
+        assert (selected["roll_code"], selected["supervisor_decision"]) == (codes[1], "ACCEPT")
+    login(client, "supervisor")
+    r = client.post(url, json=acceptance)
     assert r.status_code == 200, r.text
     d = r.json()["decision"]
-    assert (d["decision"], d["reason"], d["lot_verdict"]) == ("ACCEPT", "sample passed", "ACCEPT")
+    assert (d["decision"], d["reason"], d["lot_verdict"]) == ("ACCEPT", "both rolls accepted", "ACCEPT")
     assert d["decided_by"] and d["decided_at"]
-    assert client.get(f"/api/v1/lots/{lot_id}/verdict").json()["decision"]["decision"] == "ACCEPT"
-    second = client.post(f"/api/v1/lots/{lot_id}/decision", json={"decision": "REJECT", "reason": "changed mind"})
-    assert second.status_code == 409
-    persisted = client.get(f"/api/v1/lots/{lot_id}/verdict").json()["decision"]
-    assert (persisted["decision"], persisted["reason"], persisted["lot_verdict"]) == (
-        "ACCEPT",
-        "sample passed",
-        "ACCEPT",
-    )
+    assert client.post(url, json=acceptance).json()["decision"] == d
+    assert client.post(url, json={**acceptance, "reason": "changed reason"}).status_code == 409
+    assert client.post(url, json={"decision": "REJECT", "reason": "changed decision"}).status_code == 409
+    assert client.get(f"/api/v1/lots/{lot_id}/verdict").json()["decision"] == d
     with get_sessionmaker()() as db:
-        assert db.query(AuditLog).filter(AuditLog.action == "lot.decision").count() == 1
+        entries = list(db.scalars(select(AuditLog).where(AuditLog.action == "lot.decision")))
+        assert len(entries) == 2  # The inspect-all instruction and one final disposition.
 
 
 def test_a_failed_roll_counts_as_failed_when_accepted_with_a_claim(client: TestClient) -> None:
@@ -142,7 +159,7 @@ def test_claim_pack_contains_evidence_and_records_the_zip_checksum_in_audit(clie
     import io
     import zipfile
 
-    lot_id, codes = _lot(client, "CH-CLAIM-1", 2)
+    lot_id, codes = _lot(client, "CH-CLAIM-1", 1)
     login(client, "merchandiser")
     assert client.get(f"/api/v1/lots/{lot_id}/claim-pack.zip").status_code == 409  # nothing failed yet
     insp_id = _inspect_to_verdict(client, codes[0])  # FAIL; its run captured frame 110 (the stain's photo)

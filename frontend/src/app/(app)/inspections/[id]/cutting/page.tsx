@@ -21,9 +21,14 @@ export default function CuttingPage() {
     refetchInterval: 15000});
   async function decide(action: "approve" | "acknowledge") {
     setBusy(true); setError("");
-    try {await request(`/api/v1/inspections/${id}/cutting/${action}`, {}); await Promise.all([
-      client.invalidateQueries({queryKey: ["cutting", id]}), client.invalidateQueries({queryKey: ["cutting-work"]}),
-    ]);}
+    try {
+      const updated = await request<Cutting>(`/api/v1/inspections/${id}/cutting/${action}`, {});
+      client.setQueryData(["cutting", id], updated);
+      await Promise.all([
+        client.invalidateQueries({queryKey: ["cutting-work"], refetchType: "all"}),
+        client.invalidateQueries({queryKey: ["inspections"]}),
+      ]);
+    }
     catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       await client.invalidateQueries({queryKey: ["cutting", id]});

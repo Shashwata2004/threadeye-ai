@@ -77,6 +77,14 @@ export function useLots(enabled = true) {
   return useQuery({ queryKey: ["lots"], enabled, queryFn: () => must(api.GET("/api/v1/lots"), "lots") });
 }
 
+export function useRegistrationSuggestions(enabled = true) {
+  return useQuery({
+    queryKey: ["registration-suggestions"],
+    enabled,
+    queryFn: () => must(api.GET("/api/v1/receiving/suggestions"), "registration suggestions"),
+  });
+}
+
 export function useLot(id: string) {
   return useQuery({
     queryKey: ["lot", id],

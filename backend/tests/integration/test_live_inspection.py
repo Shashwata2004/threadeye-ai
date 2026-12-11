@@ -34,7 +34,12 @@ META = json.loads((MICRO_ROLL / "roll_meta.json").read_text())
 
 
 def _lot_with_roll(
-    client: TestClient, *, profile: str = "Simulator parity", width_in: float | None = None, mill_roll_no: str = "R01"
+    client: TestClient,
+    *,
+    profile: str = "Simulator parity",
+    width_in: float | None = None,
+    mill_roll_no: str = "R01",
+    declared_rolls: int = 1,
 ) -> str:
     login(client, "store")
     mills = client.get("/api/v1/suppliers").json()
@@ -49,7 +54,7 @@ def _lot_with_roll(
             "buyer_id": buyer,
             "fabric_type": "Cotton twill",
             "received_at": "2026-10-05",
-            "declared_rolls": 1,
+            "declared_rolls": declared_rolls,
             "rule_profile_id": profile_id,
         },
     ).json()
@@ -96,7 +101,7 @@ def test_uploaded_video_opens_from_its_registered_roll(
     monkeypatch.setattr("threadeye.api.routers.receiving.get_settings", lambda: cloud)
     monkeypatch.setattr(datasets, "root", lambda: SAMPLE_ROLL.parent)
     monkeypatch.setattr(datasets, "upload_root", lambda: tmp_path / "receiving-host")
-    _lot_with_roll(client)
+    _lot_with_roll(client, declared_rolls=2)
     lot = client.get("/api/v1/lots").json()[0]
     url = f"/api/v1/lots/{lot['id']}/roll-video"
     source = SAMPLE_ROLL.parent / "demo_basic_roll"
@@ -126,6 +131,8 @@ def test_uploaded_video_opens_from_its_registered_roll(
         "simulated": metadata["simulated"],
     }
     register_url = f"{url}/{metadata['upload_id']}"
+    assert client.post(register_url, json=body).status_code == 422
+    body["mill_roll_no"] = "STORE-VIDEO-01"
     if calibrated:
         assert client.post(register_url, json={**body, "declared_length_yd": 50}).status_code == 422
         assert client.post(register_url, json={**body, "simulated": False}).status_code == 422
@@ -133,7 +140,7 @@ def test_uploaded_video_opens_from_its_registered_roll(
     assert saved.status_code == 201, saved.text
     roll = saved.json()
     assert roll["roll_code"].startswith("SAMPLEMI-CH-LIVE-SIM-")
-    assert roll["mill_roll_no"] == roll["roll_code"]
+    assert roll["mill_roll_no"] == "STORE-VIDEO-01"
     assert client.post(register_url, json=body).json()["id"] == roll["id"]
 
     if calibrated:

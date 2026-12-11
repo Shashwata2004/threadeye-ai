@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, StringConstraints, model_validator
 
 from threadeye.api.schemas.common import ApiModel
 
@@ -92,11 +92,14 @@ class LotOut(ApiModel):
     created_at: datetime
 
 
-class RollCreate(ApiModel):
-    mill_roll_no: str = Field(min_length=1, max_length=64)
+class RollDetails(ApiModel):
+    mill_roll_no: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
     dye_lot: str | None = Field(default=None, max_length=64)
     declared_length_yd: float = Field(gt=0, le=2000)
     declared_width_in: float = Field(gt=0, le=200)
+
+
+class RollCreate(RollDetails):
     gsm: float | None = Field(default=None, gt=0)
 
 
@@ -116,12 +119,16 @@ class RollVideoPreview(ApiModel):
     simulated: bool
 
 
-class RollVideoRegistration(ApiModel):
-    mill_roll_no: str | None = Field(default=None, max_length=64)
-    declared_length_yd: float = Field(gt=0, le=2000)
-    declared_width_in: float = Field(gt=0, le=200)
-    dye_lot: str | None = Field(default=None, max_length=64)
+class RollVideoRegistration(RollDetails):
     simulated: bool = False
+
+
+class RollVideoBatchItem(RollVideoRegistration):
+    upload_id: uuid.UUID
+
+
+class RollVideoBatch(ApiModel):
+    rolls: list[RollVideoBatchItem] = Field(min_length=1, max_length=10000)
 
 
 class RollOut(ApiModel):
@@ -137,6 +144,21 @@ class RollOut(ApiModel):
     selected_for_inspection: bool
     label_printed_at: datetime | None
     is_sample_data: bool
+
+
+class RollListItem(RollOut):
+    supervisor_decision: str | None
+
+
+class RegistrationSuggestions(ApiModel):
+    challan_no: list[str]
+    order_ref: list[str]
+    fabric_type: list[str]
+    colour: list[str]
+    mill_roll_no: list[str]
+    dye_lot: list[str]
+    declared_length_yd: list[float]
+    declared_width_in: list[float]
 
 
 LotDecision = Literal["ACCEPT", "ACCEPT_WITH_REJECTS", "REJECT", "INSPECT_ALL"]

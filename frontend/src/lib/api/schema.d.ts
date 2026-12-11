@@ -688,6 +688,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/receiving/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Registration Suggestions */
+        get: operations["registration_suggestions_api_v1_receiving_suggestions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/suppliers": {
         parameters: {
             query?: never;
@@ -786,7 +803,8 @@ export interface paths {
         get: operations["get_lot_api_v1_lots__lot_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete Lot */
+        delete: operations["delete_lot_api_v1_lots__lot_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -845,7 +863,7 @@ export interface paths {
         put?: never;
         /**
          * Decide Lot
-         * @description Record the supervisor's one-time, immutable delivery decision; audited.
+         * @description Record a final delivery decision once. Acceptance needs a Supervisor decision for every roll.
          */
         post: operations["decide_lot_api_v1_lots__lot_id__decision_post"];
         delete?: never;
@@ -899,6 +917,23 @@ export interface paths {
         put?: never;
         /** Register Roll Video */
         post: operations["register_roll_video_api_v1_lots__lot_id__roll_video__upload_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lots/{lot_id}/roll-videos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Register Roll Videos */
+        post: operations["register_roll_videos_api_v1_lots__lot_id__roll_videos_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -987,7 +1022,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** Update Roll */
+        patch: operations["update_roll_api_v1_rolls__roll_id__patch"];
         trace?: never;
     };
     "/api/v1/rolls/{roll_id}/label.pdf": {
@@ -2981,6 +3017,25 @@ export interface components {
             /** To Cls */
             to_cls: string;
         };
+        /** RegistrationSuggestions */
+        RegistrationSuggestions: {
+            /** Challan No */
+            challan_no: string[];
+            /** Order Ref */
+            order_ref: string[];
+            /** Fabric Type */
+            fabric_type: string[];
+            /** Colour */
+            colour: string[];
+            /** Mill Roll No */
+            mill_roll_no: string[];
+            /** Dye Lot */
+            dye_lot: string[];
+            /** Declared Length Yd */
+            declared_length_yd: number[];
+            /** Declared Width In */
+            declared_width_in: number[];
+        };
         /** RejectIn */
         RejectIn: {
             /**
@@ -3040,6 +3095,55 @@ export interface components {
             /** Gsm */
             gsm?: number | null;
         };
+        /** RollDetails */
+        RollDetails: {
+            /** Mill Roll No */
+            mill_roll_no: string;
+            /** Dye Lot */
+            dye_lot?: string | null;
+            /** Declared Length Yd */
+            declared_length_yd: number;
+            /** Declared Width In */
+            declared_width_in: number;
+        };
+        /** RollListItem */
+        RollListItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Lot Id
+             * Format: uuid
+             */
+            lot_id: string;
+            /** Roll Code */
+            roll_code: string;
+            /** Mill Roll No */
+            mill_roll_no: string;
+            /** Dye Lot */
+            dye_lot: string | null;
+            /** Declared Length Yd */
+            declared_length_yd: number;
+            /** Declared Width In */
+            declared_width_in: number;
+            /** Gsm */
+            gsm: number | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "registered" | "in_inspection" | "inspected" | "on_hold" | "released" | "returned";
+            /** Selected For Inspection */
+            selected_for_inspection: boolean;
+            /** Label Printed At */
+            label_printed_at: string | null;
+            /** Is Sample Data */
+            is_sample_data: boolean;
+            /** Supervisor Decision */
+            supervisor_decision: string | null;
+        };
         /** RollOut */
         RollOut: {
             /**
@@ -3076,6 +3180,32 @@ export interface components {
             /** Is Sample Data */
             is_sample_data: boolean;
         };
+        /** RollVideoBatch */
+        RollVideoBatch: {
+            /** Rolls */
+            rolls: components["schemas"]["RollVideoBatchItem"][];
+        };
+        /** RollVideoBatchItem */
+        RollVideoBatchItem: {
+            /** Mill Roll No */
+            mill_roll_no: string;
+            /** Dye Lot */
+            dye_lot?: string | null;
+            /** Declared Length Yd */
+            declared_length_yd: number;
+            /** Declared Width In */
+            declared_width_in: number;
+            /**
+             * Simulated
+             * @default false
+             */
+            simulated: boolean;
+            /**
+             * Upload Id
+             * Format: uuid
+             */
+            upload_id: string;
+        };
         /** RollVideoPreview */
         RollVideoPreview: {
             /**
@@ -3103,13 +3233,13 @@ export interface components {
         /** RollVideoRegistration */
         RollVideoRegistration: {
             /** Mill Roll No */
-            mill_roll_no?: string | null;
+            mill_roll_no: string;
+            /** Dye Lot */
+            dye_lot?: string | null;
             /** Declared Length Yd */
             declared_length_yd: number;
             /** Declared Width In */
             declared_width_in: number;
-            /** Dye Lot */
-            dye_lot?: string | null;
             /**
              * Simulated
              * @default false
@@ -5117,6 +5247,26 @@ export interface operations {
             };
         };
     };
+    registration_suggestions_api_v1_receiving_suggestions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegistrationSuggestions"];
+                };
+            };
+        };
+    };
     list_suppliers_api_v1_suppliers_get: {
         parameters: {
             query?: never;
@@ -5336,6 +5486,35 @@ export interface operations {
             };
         };
     };
+    delete_lot_api_v1_lots__lot_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lot_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     supplier_scorecards_api_v1_suppliers_scorecard_get: {
         parameters: {
             query?: never;
@@ -5528,6 +5707,41 @@ export interface operations {
             };
         };
     };
+    register_roll_videos_api_v1_lots__lot_id__roll_videos_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lot_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RollVideoBatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RollOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     sampling_suggestion_api_v1_lots__lot_id__sampling_suggestion_get: {
         parameters: {
             query?: never;
@@ -5595,6 +5809,7 @@ export interface operations {
             query?: {
                 lot_id?: string | null;
                 status_filter?: string | null;
+                code?: string | null;
             };
             header?: never;
             path?: never;
@@ -5608,7 +5823,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RollOut"][];
+                    "application/json": components["schemas"]["RollListItem"][];
                 };
             };
             /** @description Validation Error */
@@ -5663,6 +5878,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RollOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_roll_api_v1_rolls__roll_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roll_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RollDetails"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
