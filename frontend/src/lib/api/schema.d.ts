@@ -716,6 +716,27 @@ export interface paths {
         /** List Buyers */
         get: operations["list_buyers_api_v1_buyers_get"];
         put?: never;
+        /** Create Buyer */
+        post: operations["create_buyer_api_v1_buyers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Receiving Suggestions
+         * @description Distinct values already used on deliveries, newest first, for autocomplete in the UI.
+         */
+        get: operations["receiving_suggestions_api_v1_suggestions_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -786,6 +807,27 @@ export interface paths {
         get: operations["get_lot_api_v1_lots__lot_id__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lots/{lot_id}/hide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Hide Lot
+         * @description Hide a delivery from the lists. Nothing is deleted: the record, its rolls and its evidence
+         *     are kept, and the change is audited.
+         */
+        post: operations["hide_lot_api_v1_lots__lot_id__hide_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1679,6 +1721,11 @@ export interface components {
              */
             above: number;
         };
+        /** BuyerIn */
+        BuyerIn: {
+            /** Name */
+            name: string;
+        };
         /** BuyerOut */
         BuyerOut: {
             /**
@@ -2530,6 +2577,8 @@ export interface components {
             sampling_pct: number;
             /** Status */
             status: string;
+            /** Decision */
+            decision: ("ACCEPT" | "ACCEPT_WITH_REJECTS" | "REJECT" | "INSPECT_ALL") | null;
             /** Lot Verdict */
             lot_verdict: ("PENDING_SAMPLE" | "ACCEPT" | "HOLD_INSPECT_ALL" | "ACCEPT_WITH_REJECTS" | "REJECT") | null;
             /** Rolls Registered */
@@ -2975,6 +3024,20 @@ export interface components {
             config_hash: string;
             /** Preset */
             preset?: string | null;
+        };
+        /**
+         * ReceivingSuggestions
+         * @description Previously used receiving values, offered as autocomplete suggestions.
+         */
+        ReceivingSuggestions: {
+            /** Challan No */
+            challan_no: string[];
+            /** Order Ref */
+            order_ref: string[];
+            /** Fabric Type */
+            fabric_type: string[];
+            /** Colour */
+            colour: string[];
         };
         /** ReclassifyIn */
         ReclassifyIn: {
@@ -5190,6 +5253,59 @@ export interface operations {
             };
         };
     };
+    create_buyer_api_v1_buyers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BuyerIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuyerOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    receiving_suggestions_api_v1_suggestions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceivingSuggestions"];
+                };
+            };
+        };
+    };
     list_machines_api_v1_machines_get: {
         parameters: {
             query?: never;
@@ -5306,6 +5422,37 @@ export interface operations {
         };
     };
     get_lot_api_v1_lots__lot_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lot_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LotOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hide_lot_api_v1_lots__lot_id__hide_post: {
         parameters: {
             query?: never;
             header?: never;

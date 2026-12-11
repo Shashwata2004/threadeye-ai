@@ -12,6 +12,7 @@ from threadeye.api.schemas.common import ApiModel
 
 RollStatus = Literal["registered", "in_inspection", "inspected", "on_hold", "released", "returned"]
 LotVerdict = Literal["PENDING_SAMPLE", "ACCEPT", "HOLD_INSPECT_ALL", "ACCEPT_WITH_REJECTS", "REJECT"]
+LotDecision = Literal["ACCEPT", "ACCEPT_WITH_REJECTS", "REJECT", "INSPECT_ALL"]
 
 
 class NamedRef(ApiModel):
@@ -29,8 +30,21 @@ class SupplierOut(NamedRef):
     country: str | None
 
 
+class BuyerIn(ApiModel):
+    name: str = Field(min_length=1, max_length=128)
+
+
 class BuyerOut(NamedRef):
     pass
+
+
+class ReceivingSuggestions(ApiModel):
+    """Previously used receiving values, offered as autocomplete suggestions."""
+
+    challan_no: list[str]
+    order_ref: list[str]
+    fabric_type: list[str]
+    colour: list[str]
 
 
 class MachineOut(ApiModel):
@@ -86,6 +100,8 @@ class LotOut(ApiModel):
     rule_profile: RuleProfileSummary | None
     sampling_pct: float
     status: str
+    decision: LotDecision | None
+    """The supervisor's decision on the whole challan, if recorded."""
     lot_verdict: LotVerdict | None
     rolls_registered: int
     is_sample_data: bool
@@ -137,9 +153,6 @@ class RollOut(ApiModel):
     selected_for_inspection: bool
     label_printed_at: datetime | None
     is_sample_data: bool
-
-
-LotDecision = Literal["ACCEPT", "ACCEPT_WITH_REJECTS", "REJECT", "INSPECT_ALL"]
 
 
 class LotRollVerdict(ApiModel):

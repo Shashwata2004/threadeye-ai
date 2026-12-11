@@ -4,27 +4,30 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
+import { Autocomplete, type AutocompleteOption } from "@/components/Autocomplete";
 import { SampleBadge } from "@/components/badges";
 import { Button, Field, inputClass } from "@/components/form";
-import { api, hasPerm } from "@/lib/api/client";
-import { errorDetail, useLots, useMasterData, useMe } from "@/lib/api/hooks";
+import { ApiError, api, hasPerm } from "@/lib/api/client";
+import { errorDetail, useLots, useMasterData, useMe, useReceivingSuggestions } from "@/lib/api/hooks";
 
 function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-function NewLotForm({ onDone, canAddMill }: { onDone: () => void; canAddMill: boolean }) {
+function NewLotForm({ onDone, canAddMill, canAddBuyer }: { onDone: () => void; canAddMill: boolean; canAddBuyer: boolean }) {
   const t = useTranslations("lots");
   const router = useRouter();
   const queryClient = useQueryClient();
   const { suppliers, buyers, profiles } = useMasterData();
+  const suggestions = useReceivingSuggestions();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({
     challan_no: "",
     supplier_id: "",
     supplier_name: "",
+    buyer_name: "",
     buyer_id: "",
     order_ref: "",
     fabric_type: "",
@@ -37,16 +40,77 @@ function NewLotForm({ onDone, canAddMill }: { onDone: () => void; canAddMill: bo
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
 
+  /** Previously used values, offered as suggestions but never forced on the user. */
+  const challanOptions = useMemo<AutocompleteOption[]>(
+    () => (suggestions.data?.challan_no ?? []).map((v) => ({ value: v, group: t("suggestionHistory") })),
+    [suggestions.data, t],
+  );
+  const orderRefOptions = useMemo<AutocompleteOption[]>(
+    () => (suggestions.data?.order_ref ?? []).map((v) => ({ value: v, group: t("suggestionHistory") })),
+    [suggestions.data, t],
+  );
+  const fabricOptions = useMemo<AutocompleteOption[]>(
+    () => (suggestions.data?.fabric_type ?? []).map((v) => ({ value: v, group: t("suggestionHistory") })),
+    [suggestions.data, t],
+  );
+  const colourOptions = useMemo<AutocompleteOption[]>(
+    () => (suggestions.data?.colour ?? []).map((v) => ({ value: v, group: t("suggestionHistory") })),
+    [suggestions.data, t],
+  );
+
+  /** Buyers: the seeded directory, split into international brands and sample records. */
+  const buyerOptions = useMemo<AutocompleteOption[]>(() => {
+    const list = buyers.data ?? [];
+    const international = list
+      .filter((b) => !b.is_sample_data)
+      .map((b) => ({ value: b.name, group: t("suggestionInternational") }));
+    const sample = list.filter((b) => b.is_sample_data).map((b) => ({ value: b.name, group: t("suggestionSample") }));
+    return [...international, ...sample];
+  }, [buyers.data, t]);
+
+  /** Mill names, so the new-mill box can suggest a name that already exists. */
+  const millOptions = useMemo<AutocompleteOption[]>(
+    () =>
+      (suppliers.data ?? []).map((s) => ({
+        value: s.name,
+        hint: s.country ?? undefined,
+        group: s.is_sample_data ? t("suggestionSample") : t("suggestionMills"),
+      })),
+    [suppliers.data, t],
+  );
+
+  /** Resolve a typed buyer name to its id; unmatched names are created as a new buyer. */
+  async function resolveBuyerId(): Promise<string | null> {
+    const name = form.buyer_name.trim();
+    if (!name) return null;
+    const existing = (buyers.data ?? []).find((b) => b.name.toLowerCase() === name.toLowerCase());
+    if (existing) return existing.id;
+    if (!canAddBuyer) return null;
+    const { data, error: err } = await api.POST("/api/v1/buyers", { body: { name } });
+    if (!data) {
+      setError(t("errorGeneric", { detail: errorDetail(err) }));
+      return null;
+    }
+    await queryClient.invalidateQueries({ queryKey: ["buyers"] });
+    return data.id;
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
+    const buyerId = await resolveBuyerId();
+    if (!buyerId) {
+      setBusy(false);
+      if (!error) setError(t("errorBuyerRequired"));
+      return;
+    }
     const { data, error: err } = await api.POST("/api/v1/lots", {
       body: {
         challan_no: form.challan_no,
         supplier_id: form.supplier_id === "__new__" ? null : form.supplier_id,
         supplier_name: form.supplier_id === "__new__" ? form.supplier_name.trim() : null,
-        buyer_id: form.buyer_id,
+        buyer_id: buyerId,
         order_ref: form.order_ref || null,
         fabric_type: form.fabric_type,
         colour: form.colour || null,
@@ -72,7 +136,15 @@ function NewLotForm({ onDone, canAddMill }: { onDone: () => void; canAddMill: bo
   return (
     <form onSubmit={submit} className="grid gap-4 rounded-lg border border-slate-200 bg-white p-5 sm:grid-cols-2">
       <Field label={t("challan")}>
-        <input required maxLength={64} value={form.challan_no} onChange={set("challan_no")} className={inputClass} />
+        <Autocomplete
+          required
+          maxLength={64}
+          value={form.challan_no}
+          onChange={(v) => setForm((f) => ({ ...f, challan_no: v }))}
+          options={challanOptions}
+          className={inputClass}
+          emptyLabel={t("suggestionEmpty")}
+        />
       </Field>
       <Field label={t("received")}>
         <input type="date" required value={form.received_at} onChange={set("received_at")} className={inputClass} />
@@ -90,30 +162,48 @@ function NewLotForm({ onDone, canAddMill }: { onDone: () => void; canAddMill: bo
       </Field>
       {form.supplier_id === "__new__" && (
         <Field label={t("millName")}>
-          <input
+          <Autocomplete
             required
             maxLength={128}
             value={form.supplier_name}
-            onChange={set("supplier_name")}
+            onChange={(v) => setForm((f) => ({ ...f, supplier_name: v }))}
+            options={millOptions}
             className={inputClass}
+            emptyLabel={t("suggestionEmpty")}
           />
         </Field>
       )}
       <Field label={t("buyer")}>
-        <select required value={form.buyer_id} onChange={set("buyer_id")} className={inputClass}>
-          <option value="">{t("choose")}</option>
-          {buyers.data?.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-            </option>
-          ))}
-        </select>
+        <Autocomplete
+          required
+          maxLength={128}
+          value={form.buyer_name}
+          onChange={(v) => setForm((f) => ({ ...f, buyer_name: v, buyer_id: "" }))}
+          options={buyerOptions}
+          className={inputClass}
+          emptyLabel={canAddBuyer ? t("suggestionNewBuyer") : t("suggestionEmpty")}
+        />
       </Field>
       <Field label={t("fabric")}>
-        <input required maxLength={128} value={form.fabric_type} onChange={set("fabric_type")} className={inputClass} />
+        <Autocomplete
+          required
+          maxLength={128}
+          value={form.fabric_type}
+          onChange={(v) => setForm((f) => ({ ...f, fabric_type: v }))}
+          options={fabricOptions}
+          className={inputClass}
+          emptyLabel={t("suggestionEmpty")}
+        />
       </Field>
       <Field label={t("colour")}>
-        <input maxLength={64} value={form.colour} onChange={set("colour")} className={inputClass} />
+        <Autocomplete
+          maxLength={64}
+          value={form.colour}
+          onChange={(v) => setForm((f) => ({ ...f, colour: v }))}
+          options={colourOptions}
+          className={inputClass}
+          emptyLabel={t("suggestionEmpty")}
+        />
       </Field>
       <Field label={t("declaredRolls")}>
         <input
@@ -137,7 +227,14 @@ function NewLotForm({ onDone, canAddMill }: { onDone: () => void; canAddMill: bo
         />
       </Field>
       <Field label={t("orderRef")}>
-        <input maxLength={64} value={form.order_ref} onChange={set("order_ref")} className={inputClass} />
+        <Autocomplete
+          maxLength={64}
+          value={form.order_ref}
+          onChange={(v) => setForm((f) => ({ ...f, order_ref: v }))}
+          options={orderRefOptions}
+          className={inputClass}
+          emptyLabel={t("suggestionEmpty")}
+        />
       </Field>
       <Field label={t("profile")}>
         <select value={form.rule_profile_id} onChange={set("rule_profile_id")} className={inputClass}>
@@ -169,11 +266,30 @@ function NewLotForm({ onDone, canAddMill }: { onDone: () => void; canAddMill: bo
 export default function LotsPage() {
   const t = useTranslations();
   const format = useFormatter();
+  const queryClient = useQueryClient();
   const { data: me } = useMe();
-  const { data: lots, isLoading } = useLots();
+  const { data: lots, error, isLoading } = useLots(true, { live: true });
   const [creating, setCreating] = useState(false);
+  const [hiding, setHiding] = useState<string | null>(null);
+  const [hideError, setHideError] = useState<string | null>(null);
   const canWrite = hasPerm(me, "lots.write");
   const canAddMill = hasPerm(me, "master_data.write");
+  const canAddBuyer = hasPerm(me, "master_data.write");
+
+  /** Hide a delivery from the lists. The record itself is kept on the server. */
+  async function hide(lotId: string) {
+    setHiding(lotId);
+    setHideError(null);
+    const { data, error: err } = await api.POST("/api/v1/lots/{lot_id}/hide", {
+      params: { path: { lot_id: lotId } },
+    });
+    setHiding(null);
+    if (!data) {
+      setHideError(t("lots.hideFailed", { detail: errorDetail(err) }));
+      return;
+    }
+    await queryClient.invalidateQueries({ queryKey: ["lots"] });
+  }
 
   return (
     <div className="space-y-5">
@@ -185,9 +301,18 @@ export default function LotsPage() {
         {canWrite && !creating && <Button onClick={() => setCreating(true)}>{t("lots.new")}</Button>}
       </div>
       {!canWrite && me && <p className="text-sm text-slate-500">{t("lots.readOnly")}</p>}
-      {creating && <NewLotForm canAddMill={canAddMill} onDone={() => setCreating(false)} />}
+      {hideError && (
+        <p role="alert" className="text-sm text-red-700">
+          {hideError}
+        </p>
+      )}
+      {creating && <NewLotForm canAddMill={canAddMill} canAddBuyer={canAddBuyer} onDone={() => setCreating(false)} />}
 
-      {isLoading ? (
+      {error ? (
+        <p role="alert" className="text-sm text-red-700">
+          {t(error instanceof ApiError && [401, 403].includes(error.status) ? "lots.forbidden" : "lots.loadError")}
+        </p>
+      ) : isLoading ? (
         <p className="text-slate-500">{t("common.loading")}</p>
       ) : !lots?.length ? (
         <p className="text-slate-500">{t("lots.empty")}</p>
@@ -203,6 +328,8 @@ export default function LotsPage() {
                 <th className="px-3 py-2">{t("lots.rolls")}</th>
                 <th className="px-3 py-2">{t("lots.received")}</th>
                 <th className="px-3 py-2">{t("lots.status")}</th>
+                <th scope="col" className="px-3 py-2">{t("lots.decision")}</th>
+                <th scope="col" className="px-3 py-2 text-right">{t("lots.actions")}</th>
               </tr>
             </thead>
             <tbody>
@@ -224,6 +351,25 @@ export default function LotsPage() {
                     {format.dateTime(new Date(lot.received_at), { dateStyle: "medium" })}
                   </td>
                   <td className="px-3 py-2">{t(`status.${lot.status}`)}</td>
+                  <td className="px-3 py-2">
+                    <span className="te-lot-decision-text font-medium" data-lot-decision={lot.decision ?? undefined}>
+                      {t(`lots.decisionState.${lot.decision === null ? "pending" : lot.decision ?? "unavailable"}`)}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2 text-right">
+                    {canWrite && (
+                      <button
+                        type="button"
+                        onClick={() => hide(lot.id)}
+                        disabled={hiding === lot.id}
+                        aria-label={t("lots.hide")}
+                        title={t("lots.hideTitle")}
+                        className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                      >
+                        {hiding === lot.id ? t("lots.hiding") : t("lots.hide")}
+                      </button>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

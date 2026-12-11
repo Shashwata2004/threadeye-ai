@@ -2,21 +2,24 @@
 
 from __future__ import annotations
 
+import uuid
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from tests.conftest import login
-from threadeye.db.models import AuditLog, Roll
+from threadeye.db.models import AuditLog, Lot, Roll
 from threadeye.db.session import get_sessionmaker
 
 pytestmark = pytest.mark.integration
 
 
 def refs(client: TestClient) -> tuple[str, str]:
-    supplier = client.get("/api/v1/suppliers").json()[0]["id"]
-    buyer = client.get("/api/v1/buyers").json()[0]["id"]
-    return supplier, buyer
+    """The fictional mill and buyer, selected by flag rather than list position."""
+    supplier = next(s for s in client.get("/api/v1/suppliers").json() if s["is_sample_data"])
+    buyer = next(b for b in client.get("/api/v1/buyers").json() if b["is_sample_data"])
+    return supplier["id"], buyer["id"]
 
 
 def new_lot(client: TestClient, challan: str = "CH-2026-0042", rolls: int = 5) -> dict:  # type: ignore[type-arg]
@@ -193,3 +196,73 @@ def test_master_data_endpoints(client: TestClient) -> None:
     assert [m["code"] for m in client.get("/api/v1/machines").json()] == ["M-01"]
     names = {p["name"] for p in client.get("/api/v1/rule-profiles").json()}
     assert {"Default 4-point", "Simulator parity"} <= names
+
+
+def test_buyer_directory_and_creation(client: TestClient) -> None:
+    login(client, "merchandiser")
+    buyers = client.get("/api/v1/buyers").json()
+    by_name = {b["name"]: b for b in buyers}
+    assert "Sample Buyer (fictional brand)" in by_name
+    assert by_name["Sample Buyer (fictional brand)"]["is_sample_data"] is True
+    # International buyers are seeded as real (not sample) records.
+    assert "H&M" in by_name
+    assert "Zara (Inditex)" in by_name
+    assert by_name["H&M"]["is_sample_data"] is False
+
+    r = client.post("/api/v1/buyers", json={"name": "Brand New Buyer Ltd"})
+    assert r.status_code == 201 and r.json()["is_sample_data"] is False
+    # A duplicate is rejected case-insensitively.
+    assert client.post("/api/v1/buyers", json={"name": "brand new buyer ltd"}).status_code == 409
+
+
+def test_buyer_creation_requires_master_data_write(client: TestClient) -> None:
+    login(client, "inspector")
+    assert client.post("/api/v1/buyers", json={"name": "Should Not Exist"}).status_code == 403
+
+
+def test_hide_a_delivery_removes_it_from_the_lists_but_keeps_the_record(client: TestClient) -> None:
+    login(client, "store")
+    lot = new_lot(client, challan="CH-HIDE-001", rolls=1)
+    assert lot["status"] == "registered"
+    assert any(row["id"] == lot["id"] for row in client.get("/api/v1/lots").json())
+    rolls = client.post(
+        f"/api/v1/lots/{lot['id']}/rolls",
+        json={"rolls": [{"mill_roll_no": "RH-01", "declared_length_yd": 100, "declared_width_in": 58}]},
+    ).json()
+    assert len(rolls) == 1
+
+    r = client.post(f"/api/v1/lots/{lot['id']}/hide")
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "archived"
+
+    # Gone from the list...
+    assert not any(row["id"] == lot["id"] for row in client.get("/api/v1/lots").json())
+    # ...but still on the server, with its rolls.
+    assert client.get(f"/api/v1/lots/{lot['id']}").json()["challan_no"] == "CH-HIDE-001"
+    kept = client.get("/api/v1/rolls", params={"query": {"lot_id": lot["id"]}}).json()
+    assert len(kept) == 1 and kept[0]["mill_roll_no"] == "RH-01"
+
+    with get_sessionmaker()() as db:
+        actions = set(db.scalars(select(AuditLog.action)).all())
+        # The row itself is still there, marked archived rather than deleted.
+        row = db.get(Lot, uuid.UUID(lot["id"]))
+        assert row is not None and row.status == "archived"
+    assert "lot.hide" in actions
+
+
+def test_hiding_a_delivery_requires_lots_write(client: TestClient) -> None:
+    login(client, "store")
+    lot = new_lot(client, challan="CH-HIDE-002", rolls=1)
+    login(client, "inspector")
+    assert client.post(f"/api/v1/lots/{lot['id']}/hide").status_code == 403
+
+
+def test_receiving_suggestions_offer_previous_values(client: TestClient) -> None:
+    login(client, "store")
+    new_lot(client, challan="CH-SUGGEST-001", rolls=2)
+    sug = client.get("/api/v1/suggestions").json()
+    assert "CH-SUGGEST-001" in sug["challan_no"]
+    assert "Cotton twill 3/1" in sug["fabric_type"]
+    assert "Navy" in sug["colour"]
+    # Only the values actually used come back.
+    assert all(v for v in sug["colour"])

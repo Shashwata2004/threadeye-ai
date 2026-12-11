@@ -23,12 +23,30 @@
     "scenePause": "Pause animation",
     "sceneResume": "Resume animation",
     "story": {
-      "feed": { "title": "Fabric feeding", "detail": "The tagged sample roll feeds into the inspection area." },
-      "scan": { "title": "AI-assisted inspection", "detail": "The camera scans the moving fabric for possible defects." },
-      "defect": { "title": "Potential defect identified", "detail": "The amber box follows an example flaw as the fabric moves." },
-      "review": { "title": "Human verification", "detail": "An inspector reviews and corrects the findings." },
-      "score": { "title": "Four-point scoring", "detail": "The buyer’s rules score the reviewed defects." },
-      "decision": { "title": "Possible quality outcomes", "detail": "A supervisor decides and records the outcome with the roll’s evidence." },
+      "feed": {
+        "title": "Fabric feeding",
+        "detail": "The tagged sample roll feeds into the inspection area."
+      },
+      "scan": {
+        "title": "AI-assisted inspection",
+        "detail": "The camera scans the moving fabric for possible defects."
+      },
+      "defect": {
+        "title": "Potential defect identified",
+        "detail": "The amber box follows an example flaw as the fabric moves."
+      },
+      "review": {
+        "title": "Human verification",
+        "detail": "An inspector reviews and corrects the findings."
+      },
+      "score": {
+        "title": "Four-point scoring",
+        "detail": "The buyer’s rules score the reviewed defects."
+      },
+      "decision": {
+        "title": "Possible quality outcomes",
+        "detail": "A supervisor decides and records the outcome with the roll’s evidence."
+      },
       "progress": "Stage {current, number} of {total, number}",
       "summary": "Illustrative sequence. A tagged roll feeds through a camera scan that flags possible defects. An inspector reviews the findings, the buyer’s four-point rules apply, and a supervisor records a decision with the roll’s evidence.",
       "pass": "Pass",
@@ -186,9 +204,27 @@
     "choose": "Choose…",
     "rolls": "Rolls",
     "status": "Status",
+    "decision": "Challan decision",
+    "decisionState": {
+      "pending": "Awaiting supervisor decision",
+      "unavailable": "Decision unavailable",
+      "ACCEPT": "Accepted",
+      "ACCEPT_WITH_REJECTS": "Accepted with rejects",
+      "REJECT": "Rejected",
+      "INSPECT_ALL": "Full inspection required"
+    },
+    "forbidden": "You do not have permission to view challans.",
+    "loadError": "Could not load the current challan list.",
     "empty": "No deliveries yet.",
     "open": "Open",
     "errorGeneric": "Could not save: {detail}",
+    "suggestionHistory": "Previously used",
+    "suggestionInternational": "International buyers",
+    "suggestionSample": "Sample data",
+    "suggestionMills": "Mills",
+    "suggestionEmpty": "No matching suggestion — keep typing to add a new one",
+    "suggestionNewBuyer": "No match — keep typing and this buyer will be added on save",
+    "errorBuyerRequired": "Please choose or name a buyer before saving.",
     "back": "← All deliveries",
     "sampling": "Sampling suggestion",
     "samplingText": "Inspect at least {count} of {total} rolls ({pct}% per the rule profile).",
@@ -211,7 +247,12 @@
     "thresholdShort": "{name} · {threshold} points per 100 sq yd",
     "readOnly": "You can view deliveries; registering them needs the Store In-charge role.",
     "registeredOf": "{count} of {declared} registered",
-    "inspection": "Inspection"
+    "inspection": "Inspection",
+    "actions": "Actions",
+    "hide": "Hide",
+    "hiding": "Hiding…",
+    "hideTitle": "Hide this delivery from the lists. Nothing is deleted.",
+    "hideFailed": "Could not hide the delivery: {detail}"
   },
   "status": {
     "registered": "Registered",

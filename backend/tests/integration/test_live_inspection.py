@@ -38,7 +38,7 @@ def _lot_with_roll(
     login(client, "store")
     mills = client.get("/api/v1/suppliers").json()
     supplier = next(mill["id"] for mill in mills if mill["name"] == "Sample Mill A, Shaoxing (fictional)")
-    buyer = client.get("/api/v1/buyers").json()[0]["id"]
+    buyer = next(b["id"] for b in client.get("/api/v1/buyers").json() if b["is_sample_data"])
     profile_id = next(p["id"] for p in client.get("/api/v1/rule-profiles").json() if p["name"] == profile)
     lot = client.post(
         "/api/v1/lots",

@@ -17,7 +17,7 @@ from threadeye.db.session import get_sessionmaker
 def _lot(client: TestClient, challan: str, rolls: int) -> tuple[str, list[str]]:
     login(client, "store")
     supplier = client.get("/api/v1/suppliers").json()[0]["id"]
-    buyer = client.get("/api/v1/buyers").json()[0]["id"]
+    buyer = next(b["id"] for b in client.get("/api/v1/buyers").json() if b["is_sample_data"])
     profile = next(p["id"] for p in client.get("/api/v1/rule-profiles").json() if p["name"] == "Simulator parity")
     lot = client.post(
         "/api/v1/lots",
@@ -62,6 +62,7 @@ def test_lot_verdict_follows_the_rolls_and_a_supervisor_decides(client: TestClie
 
     # Nothing inspected yet: the sample is pending and no decision can be taken.
     login(client, "supervisor")
+    assert client.get("/api/v1/lots").json()[0]["decision"] is None
     v = client.get(f"/api/v1/lots/{lot_id}/verdict").json()
     assert (v["status"], v["required_sample"], v["inspected"], v["total_rolls"]) == ("PENDING_SAMPLE", 1, 0, 2)
     early = client.post(f"/api/v1/lots/{lot_id}/decision", json={"decision": "ACCEPT", "reason": "looks fine"})
@@ -78,6 +79,7 @@ def test_lot_verdict_follows_the_rolls_and_a_supervisor_decides(client: TestClie
     client.post(f"/api/v1/inspections/{insp_id}/decision", json={"final_verdict": "ACCEPT", "reason": "minor, ok"})
     v = client.get(f"/api/v1/lots/{lot_id}/verdict").json()
     assert (v["status"], v["failed"]) == ("ACCEPT", 0) and v["rolls"][0]["verdict"] == "PASS"
+    assert client.get("/api/v1/lots").json()[0]["decision"] is None
 
     # Only a role that decides verdicts may decide the lot; the decision is kept with its verdict and audited.
     login(client, "store")
@@ -92,6 +94,17 @@ def test_lot_verdict_follows_the_rolls_and_a_supervisor_decides(client: TestClie
     assert client.get(f"/api/v1/lots/{lot_id}/verdict").json()["decision"]["decision"] == "ACCEPT"
     with get_sessionmaker()() as db:
         assert "lot.decision" in set(db.scalars(select(AuditLog.action)).all())
+
+    listed = client.get("/api/v1/lots")
+    assert listed.headers["cache-control"] == "no-store"
+    row = listed.json()[0]
+    assert (row["id"], row["rolls_registered"], row["status"], row["decision"]) == (lot_id, 2, "registered", "ACCEPT")
+    for decision in ("INSPECT_ALL", "ACCEPT_WITH_REJECTS", "REJECT"):
+        updated = client.post(
+            f"/api/v1/lots/{lot_id}/decision", json={"decision": decision, "reason": "Updated review"}
+        )
+        assert updated.status_code == 200, updated.text
+        assert client.get("/api/v1/lots").json()[0]["decision"] == decision
 
 
 def test_a_failed_roll_counts_as_failed_when_accepted_with_a_claim(client: TestClient) -> None:

@@ -1946,6 +1946,67 @@
             }
           }
         }
+      },
+      "post": {
+        "tags": [
+          "receiving"
+        ],
+        "summary": "Create Buyer",
+        "operationId": "create_buyer_api_v1_buyers_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BuyerIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuyerOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/suggestions": {
+      "get": {
+        "tags": [
+          "receiving"
+        ],
+        "summary": "Receiving Suggestions",
+        "description": "Distinct values already used on deliveries, newest first, for autocomplete in the UI.",
+        "operationId": "receiving_suggestions_api_v1_suggestions_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceivingSuggestions"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/machines": {
@@ -2120,6 +2181,50 @@
         ],
         "summary": "Get Lot",
         "operationId": "get_lot_api_v1_lots__lot_id__get",
+        "parameters": [
+          {
+            "name": "lot_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Lot Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LotOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/lots/{lot_id}/hide": {
+      "post": {
+        "tags": [
+          "receiving"
+        ],
+        "summary": "Hide Lot",
+        "description": "Hide a delivery from the lists. Nothing is deleted: the record, its rolls and its evidence\nare kept, and the change is audited.",
+        "operationId": "hide_lot_api_v1_lots__lot_id__hide_post",
         "parameters": [
           {
             "name": "lot_id",
@@ -4690,6 +4795,21 @@
         "type": "object",
         "title": "BorderlineBand"
       },
+      "BuyerIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "BuyerIn"
+      },
       "BuyerOut": {
         "properties": {
           "id": {
@@ -7059,6 +7179,23 @@
             "type": "string",
             "title": "Status"
           },
+          "decision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ACCEPT",
+                  "ACCEPT_WITH_REJECTS",
+                  "REJECT",
+                  "INSPECT_ALL"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision"
+          },
           "lot_verdict": {
             "anyOf": [
               {
@@ -7106,6 +7243,7 @@
           "rule_profile",
           "sampling_pct",
           "status",
+          "decision",
           "lot_verdict",
           "rolls_registered",
           "is_sample_data",
@@ -8329,6 +8467,47 @@
           "config_hash"
         ],
         "title": "ProviderInfoOut"
+      },
+      "ReceivingSuggestions": {
+        "properties": {
+          "challan_no": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Challan No"
+          },
+          "order_ref": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Order Ref"
+          },
+          "fabric_type": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Fabric Type"
+          },
+          "colour": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Colour"
+          }
+        },
+        "type": "object",
+        "required": [
+          "challan_no",
+          "order_ref",
+          "fabric_type",
+          "colour"
+        ],
+        "title": "ReceivingSuggestions",
+        "description": "Previously used receiving values, offered as autocomplete suggestions."
       },
       "ReclassifyIn": {
         "properties": {

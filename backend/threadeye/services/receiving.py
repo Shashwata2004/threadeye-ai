@@ -29,6 +29,7 @@ from threadeye.db.models import (
     Supplier,
     User,
 )
+from threadeye.services import live
 
 DEFAULT_PROFILE_NAME = "Default 4-point"
 PARITY_PROFILE_NAME = "Simulator parity"
@@ -364,6 +365,40 @@ def decide_lot(db: Session, lot: Lot, decision: str, reason: str, actor: User, *
     return summary
 
 
+def hide_lot(db: Session, lot: Lot, actor: User, *, ip: str | None = None) -> Lot:
+    """Hide a delivery from the lists without deleting it: the record, its rolls and its evidence stay.
+
+    The lot is archived, which the list endpoints filter out; audits keep the full history.
+    Open inspections are aborted first so no inspection is left running on a hidden delivery.
+    """
+    if lot.status == "archived":
+        return lot
+    inspections = list(
+        db.scalars(
+            select(Inspection)
+            .join(Roll, Roll.id == Inspection.roll_id)
+            .where(Roll.lot_id == lot.id, Inspection.status.in_(live.OPEN))
+            .with_for_update(of=Inspection)
+        )
+    )
+    for inspection in inspections:
+        live.abort(db, inspection, actor, f"hide-{inspection.id}", None)
+    before = {"status": lot.status}
+    lot.status = "archived"
+    audit.record(
+        db,
+        action="lot.hide",
+        actor_user_id=actor.id,
+        actor_role=actor.role,
+        entity_type="lot",
+        entity_id=str(lot.id),
+        before=before,
+        after={"status": lot.status},
+        ip=ip,
+    )
+    return lot
+
+
 # ------------------------------------------------------------------------------------------- seed
 SAMPLE_SUPPLIERS = (
     ("Sample Mill A, Shaoxing (fictional)", "China"),
@@ -376,6 +411,36 @@ COMMON_SUPPLIERS = (
     ("Weiqiao Textile Company Limited", "China"),
 )
 SAMPLE_BUYERS = ("Sample Buyer (fictional brand)",)
+# International brands that source woven fabric from Bangladeshi mills (publicly reported buyers).
+COMMON_BUYERS = (
+    "H&M",
+    "Zara (Inditex)",
+    "Primark (Inditex)",
+    "Uniqlo (Fast Retailing)",
+    "Marks & Spencer",
+    "Gap Inc.",
+    "Next",
+    "Mango",
+    "C&A",
+    "Levi Strauss & Co.",
+    "PVH (Tommy Hilfiger & Calvin Klein)",
+    "Kontoor Brands (Wrangler & Lee)",
+    "Adidas",
+    "Puma",
+    "Nike",
+    "Decathlon",
+    "Lidl",
+    "Tesco",
+    "Carrefour",
+    "Target",
+    "Walmart",
+    "Old Navy (Gap Inc.)",
+    "Kmart",
+    "American Eagle Outfitters",
+    "LC Waikiki",
+    "Li & Fung",
+    "VF Corporation",
+)
 
 
 def seed_sample_data(db: Session) -> list[str]:
@@ -407,6 +472,10 @@ def seed_sample_data(db: Session) -> list[str]:
     for name in SAMPLE_BUYERS:
         if not db.scalar(select(Buyer.id).where(Buyer.name == name)):
             db.add(Buyer(name=name, is_sample_data=True))
+            created.append(f"buyer:{name}")
+    for name in COMMON_BUYERS:
+        if not db.scalar(select(Buyer.id).where(func.lower(Buyer.name) == name.lower())):
+            db.add(Buyer(name=name))
             created.append(f"buyer:{name}")
     if created:
         db.flush()

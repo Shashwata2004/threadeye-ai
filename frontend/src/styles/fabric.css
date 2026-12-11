@@ -247,14 +247,17 @@ html:lang(bn) .te-motto {
   border-color: var(--te-card-border);
   border-inline-start: 4px solid var(--lot-accent);
 }
-.te-lot-verdict--accept { --lot-accent: #047857; }
-.te-lot-verdict--review { --lot-accent: #a16207; }
-.te-lot-verdict--hold { --lot-accent: #c2410c; }
-.te-lot-verdict--reject { --lot-accent: #b91c1c; }
-[data-theme="dark"] .te-lot-verdict--accept { --lot-accent: #6ee7b7; }
-[data-theme="dark"] .te-lot-verdict--review { --lot-accent: #fcd34d; }
-[data-theme="dark"] .te-lot-verdict--hold { --lot-accent: #fdba74; }
-[data-theme="dark"] .te-lot-verdict--reject { --lot-accent: #fca5a5; }
+:is(.te-lot-verdict--accept, [data-lot-decision="ACCEPT"]) { --lot-accent: #047857; }
+:is(.te-lot-verdict--review, [data-lot-decision="ACCEPT_WITH_REJECTS"]) { --lot-accent: #a16207; }
+:is(.te-lot-verdict--hold, [data-lot-decision="INSPECT_ALL"]) { --lot-accent: #c2410c; }
+:is(.te-lot-verdict--reject, [data-lot-decision="REJECT"]) { --lot-accent: #b91c1c; }
+[data-theme="dark"] :is(.te-lot-verdict--accept, [data-lot-decision="ACCEPT"]) { --lot-accent: #6ee7b7; }
+[data-theme="dark"] :is(.te-lot-verdict--review, [data-lot-decision="ACCEPT_WITH_REJECTS"]) { --lot-accent: #fcd34d; }
+[data-theme="dark"] :is(.te-lot-verdict--hold, [data-lot-decision="INSPECT_ALL"]) { --lot-accent: #fdba74; }
+[data-theme="dark"] :is(.te-lot-verdict--reject, [data-lot-decision="REJECT"]) { --lot-accent: #fca5a5; }
+.te-lot-decision-text {
+  color: var(--lot-accent, var(--te-faint));
+}
 .te-lot-verdict-status {
   color: var(--te-ink);
   background-color: color-mix(in srgb, var(--lot-accent) 15%, var(--te-linen-card));

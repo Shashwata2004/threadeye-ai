@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from threadeye.api.deps import client_ip, require
 from threadeye.api.schemas.receiving import (
+    BuyerIn,
     BuyerOut,
     LotCreate,
     LotDecisionIn,
@@ -28,6 +29,7 @@ from threadeye.api.schemas.receiving import (
     MachineOut,
     MillScorecard,
     NamedRef,
+    ReceivingSuggestions,
     RollOut,
     RollsBulkCreate,
     RollVideoPreview,
@@ -74,6 +76,12 @@ def _lot_out(db: Session, lot: Lot) -> LotOut:
     buyer = db.get(Buyer, lot.buyer_id)
     profile = db.get(RuleProfileRow, lot.rule_profile_id)
     assert supplier and buyer
+    return _serialize_lot(lot, supplier, buyer, profile, svc.roll_count(db, lot.id))
+
+
+def _serialize_lot(
+    lot: Lot, supplier: Supplier, buyer: Buyer, profile: RuleProfileRow | None, rolls_registered: int
+) -> LotOut:
     return LotOut(
         id=lot.id,
         challan_no=lot.challan_no,
@@ -88,8 +96,9 @@ def _lot_out(db: Session, lot: Lot) -> LotOut:
         rule_profile=_profile_summary(profile) if profile else None,
         sampling_pct=lot.sampling_pct,
         status=lot.status,
+        decision=lot.decision,
         lot_verdict=lot.lot_verdict,
-        rolls_registered=svc.roll_count(db, lot.id),
+        rolls_registered=rolls_registered,
         is_sample_data=lot.is_sample_data,
         created_at=lot.created_at,
     )
@@ -171,6 +180,57 @@ def list_buyers(db: Session = Depends(get_db)) -> list[Buyer]:
     return list(db.scalars(select(Buyer).order_by(Buyer.name)))
 
 
+@router.post("/buyers", response_model=BuyerOut, status_code=status.HTTP_201_CREATED)
+def create_buyer(
+    body: BuyerIn,
+    request: Request,
+    actor: User = Depends(require(Perm.MASTER_DATA_WRITE)),
+    db: Session = Depends(get_db),
+) -> Buyer:
+    name = body.name.strip()
+    if db.scalar(select(Buyer.id).where(func.lower(Buyer.name) == name.lower())):
+        raise HTTPException(status.HTTP_409_CONFLICT, "a buyer with this name exists")
+    buyer = Buyer(name=name)
+    db.add(buyer)
+    db.flush()
+    audit.record(
+        db,
+        action="buyer.create",
+        actor_user_id=actor.id,
+        actor_role=actor.role,
+        entity_type="buyer",
+        entity_id=str(buyer.id),
+        after={"name": name},
+        ip=client_ip(request),
+    )
+    db.commit()
+    return buyer
+
+
+@router.get(
+    "/suggestions",
+    response_model=ReceivingSuggestions,
+    dependencies=[Depends(require(Perm.LOTS_READ))],
+)
+def receiving_suggestions(db: Session = Depends(get_db)) -> ReceivingSuggestions:
+    """Distinct values already used on deliveries, newest first, for autocomplete in the UI."""
+    rows = db.execute(select(Lot).order_by(Lot.created_at.desc()).limit(500)).scalars().all()
+
+    def distinct(values: Sequence[str | None]) -> list[str]:
+        seen: dict[str, None] = {}
+        for v in values:
+            if v and v.strip():
+                seen.setdefault(v.strip(), None)
+        return list(seen)
+
+    return ReceivingSuggestions(
+        challan_no=distinct([lot.challan_no for lot in rows]),
+        order_ref=distinct([lot.order_ref for lot in rows]),
+        fabric_type=distinct([lot.fabric_type for lot in rows]),
+        colour=distinct([lot.colour for lot in rows]),
+    )
+
+
 @router.get("/machines", response_model=list[MachineOut], dependencies=[Depends(require(Perm.MASTER_DATA_READ))])
 def list_machines(db: Session = Depends(get_db)) -> list[Machine]:
     return list(db.scalars(select(Machine).where(Machine.active.is_(True)).order_by(Machine.code)))
@@ -188,12 +248,19 @@ def list_rule_profiles(buyer_id: uuid.UUID | None = None, db: Session = Depends(
 
 # ------------------------------------------------------------------------------------------- lots
 @router.get("/lots", response_model=list[LotOut], dependencies=[Depends(require(Perm.LOTS_READ))])
-def list_lots(include_archived: bool = False, db: Session = Depends(get_db)) -> list[LotOut]:
-    query = select(Lot)
+def list_lots(response: Response, include_archived: bool = False, db: Session = Depends(get_db)) -> list[LotOut]:
+    response.headers["Cache-Control"] = "no-store"
+    roll_count = select(func.count()).select_from(Roll).where(Roll.lot_id == Lot.id).correlate(Lot).scalar_subquery()
+    query = (
+        select(Lot, Supplier, Buyer, RuleProfileRow, roll_count)
+        .join(Supplier, Supplier.id == Lot.supplier_id)
+        .join(Buyer, Buyer.id == Lot.buyer_id)
+        .outerjoin(RuleProfileRow, RuleProfileRow.id == Lot.rule_profile_id)
+    )
     if not include_archived:
         query = query.where(Lot.status != "archived")
-    lots = db.scalars(query.order_by(Lot.created_at.desc()).limit(200))
-    return [_lot_out(db, lot) for lot in lots]
+    rows = db.execute(query.order_by(Lot.created_at.desc()).limit(200))
+    return [_serialize_lot(lot, supplier, buyer, profile, count) for lot, supplier, buyer, profile, count in rows]
 
 
 @router.post("/lots", response_model=LotOut, status_code=status.HTTP_201_CREATED)
@@ -216,6 +283,21 @@ def create_lot(
 @router.get("/lots/{lot_id}", response_model=LotOut, dependencies=[Depends(require(Perm.LOTS_READ))])
 def get_lot(lot_id: uuid.UUID, db: Session = Depends(get_db)) -> LotOut:
     return _lot_out(db, _get_lot(db, lot_id))
+
+
+@router.post("/lots/{lot_id}/hide", response_model=LotOut)
+def hide_lot(
+    lot_id: uuid.UUID,
+    request: Request,
+    actor: User = Depends(require(Perm.LOTS_WRITE)),
+    db: Session = Depends(get_db),
+) -> LotOut:
+    """Hide a delivery from the lists. Nothing is deleted: the record, its rolls and its evidence
+    are kept, and the change is audited."""
+    lot = _get_lot(db, lot_id, lock=True)
+    svc.hide_lot(db, lot, actor, ip=client_ip(request))
+    db.commit()
+    return _lot_out(db, lot)
 
 
 def _verdict_out(db: Session, lot: Lot, summary: svc.LotSummary) -> LotVerdictOut:

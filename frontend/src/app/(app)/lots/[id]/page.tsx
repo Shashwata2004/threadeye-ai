@@ -306,7 +306,11 @@ function LotVerdictCard({ lotId, canDecide, canClaim }: { lotId: string; canDeci
       return;
     }
     queryClient.setQueryData(["lot-verdict", lotId], data);
-    await queryClient.invalidateQueries({queryKey: ["scorecards"]});
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["lots"] }),
+      queryClient.invalidateQueries({ queryKey: ["lot", lotId] }),
+      queryClient.invalidateQueries({ queryKey: ["scorecards"] }),
+    ]);
     setDecision("");
     setReason("");
   }

@@ -73,8 +73,14 @@ async function must<T>(p: Promise<{ data?: T; response: Response }>, what: strin
   return data;
 }
 
-export function useLots(enabled = true) {
-  return useQuery({ queryKey: ["lots"], enabled, queryFn: () => must(api.GET("/api/v1/lots"), "lots") });
+export function useLots(enabled = true, { live = false } = {}) {
+  return useQuery({
+    queryKey: ["lots"],
+    enabled,
+    queryFn: ({ signal }) => must(api.GET("/api/v1/lots", { signal }), "lots"),
+    refetchInterval: live ? 15_000 : false,
+    refetchOnWindowFocus: live,
+  });
 }
 
 export function useLot(id: string) {
@@ -128,6 +134,15 @@ export function useMasterData(enabled = true) {
     queryFn: () => must(api.GET("/api/v1/rule-profiles"), "profiles"),
   });
   return { suppliers, buyers, profiles };
+}
+
+/** Values already used on deliveries, offered as autocomplete suggestions. */
+export function useReceivingSuggestions(enabled = true) {
+  return useQuery({
+    queryKey: ["receiving-suggestions"],
+    enabled,
+    queryFn: () => must(api.GET("/api/v1/suggestions"), "suggestions"),
+  });
 }
 
 /** FastAPI error bodies: {"detail": "..."}, {"detail": {"message": ...}} or a validation list.

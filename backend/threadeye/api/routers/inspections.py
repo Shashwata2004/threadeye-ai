@@ -115,6 +115,8 @@ VIDEO_CHUNK = 3 * 1024 * 1024
 def _video(db: Session, info: datasets.DatasetInfo) -> tuple[str | None, str | None]:
     """URL and type of a roll's video: a file next to the roll's CSVs, or (cloud) a file in Supabase."""
     url = f"/api/v1/datasets/{info.id}/video"
+    if info.shared_video_sha256:
+        url = f"{url}?v={info.shared_video_sha256}"
     if info.video_file:
         return url, info.video_type
     if info.shared_video_bytes or storage.blob_size(db, storage.video_key(info.id)):
