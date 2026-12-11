@@ -1859,6 +1859,27 @@
         }
       }
     },
+    "/api/v1/receiving/suggestions": {
+      "get": {
+        "tags": [
+          "receiving"
+        ],
+        "summary": "Registration Suggestions",
+        "operationId": "registration_suggestions_api_v1_receiving_suggestions_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationSuggestions"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/suppliers": {
       "get": {
         "tags": [
@@ -2154,6 +2175,40 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "receiving"
+        ],
+        "summary": "Delete Lot",
+        "operationId": "delete_lot_api_v1_lots__lot_id__delete",
+        "parameters": [
+          {
+            "name": "lot_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Lot Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/suppliers/scorecard": {
@@ -2232,7 +2287,7 @@
           "receiving"
         ],
         "summary": "Decide Lot",
-        "description": "Record the supervisor's one-time, immutable delivery decision; audited.",
+        "description": "Record a final delivery decision once. Acceptance needs a Supervisor decision for every roll.",
         "operationId": "decide_lot_api_v1_lots__lot_id__decision_post",
         "parameters": [
           {
@@ -2454,6 +2509,63 @@
         }
       }
     },
+    "/api/v1/lots/{lot_id}/roll-videos": {
+      "post": {
+        "tags": [
+          "receiving"
+        ],
+        "summary": "Register Roll Videos",
+        "operationId": "register_roll_videos_api_v1_lots__lot_id__roll_videos_post",
+        "parameters": [
+          {
+            "name": "lot_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Lot Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RollVideoBatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RollOut"
+                  },
+                  "title": "Response Register Roll Videos Api V1 Lots  Lot Id  Roll Videos Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/lots/{lot_id}/sampling-suggestion": {
       "get": {
         "tags": [
@@ -2576,6 +2688,23 @@
               ],
               "title": "Status Filter"
             }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 32
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Code"
+            }
           }
         ],
         "responses": {
@@ -2586,7 +2715,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/RollOut"
+                    "$ref": "#/components/schemas/RollListItem"
                   },
                   "title": "Response List Rolls Api V1 Rolls Get"
                 }
@@ -2667,6 +2796,57 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RollOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "receiving"
+        ],
+        "summary": "Update Roll",
+        "operationId": "update_roll_api_v1_rolls__roll_id__patch",
+        "parameters": [
+          {
+            "name": "roll_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Roll Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RollDetails"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -8345,6 +8525,78 @@
         ],
         "title": "ReclassifyIn"
       },
+      "RegistrationSuggestions": {
+        "properties": {
+          "challan_no": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Challan No"
+          },
+          "order_ref": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Order Ref"
+          },
+          "fabric_type": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Fabric Type"
+          },
+          "colour": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Colour"
+          },
+          "mill_roll_no": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Mill Roll No"
+          },
+          "dye_lot": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Dye Lot"
+          },
+          "declared_length_yd": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Declared Length Yd"
+          },
+          "declared_width_in": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Declared Width In"
+          }
+        },
+        "type": "object",
+        "required": [
+          "challan_no",
+          "order_ref",
+          "fabric_type",
+          "colour",
+          "mill_roll_no",
+          "dye_lot",
+          "declared_length_yd",
+          "declared_width_in"
+        ],
+        "title": "RegistrationSuggestions"
+      },
       "RejectIn": {
         "properties": {
           "reason_category": {
@@ -8511,6 +8763,159 @@
         ],
         "title": "RollCreate"
       },
+      "RollDetails": {
+        "properties": {
+          "mill_roll_no": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Mill Roll No"
+          },
+          "dye_lot": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dye Lot"
+          },
+          "declared_length_yd": {
+            "type": "number",
+            "maximum": 2000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Declared Length Yd"
+          },
+          "declared_width_in": {
+            "type": "number",
+            "maximum": 200.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Declared Width In"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mill_roll_no",
+          "declared_length_yd",
+          "declared_width_in"
+        ],
+        "title": "RollDetails"
+      },
+      "RollListItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "lot_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Lot Id"
+          },
+          "roll_code": {
+            "type": "string",
+            "title": "Roll Code"
+          },
+          "mill_roll_no": {
+            "type": "string",
+            "title": "Mill Roll No"
+          },
+          "dye_lot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dye Lot"
+          },
+          "declared_length_yd": {
+            "type": "number",
+            "title": "Declared Length Yd"
+          },
+          "declared_width_in": {
+            "type": "number",
+            "title": "Declared Width In"
+          },
+          "gsm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gsm"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "registered",
+              "in_inspection",
+              "inspected",
+              "on_hold",
+              "released",
+              "returned"
+            ],
+            "title": "Status"
+          },
+          "selected_for_inspection": {
+            "type": "boolean",
+            "title": "Selected For Inspection"
+          },
+          "label_printed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Printed At"
+          },
+          "is_sample_data": {
+            "type": "boolean",
+            "title": "Is Sample Data"
+          },
+          "supervisor_decision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supervisor Decision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "lot_id",
+          "roll_code",
+          "mill_roll_no",
+          "dye_lot",
+          "declared_length_yd",
+          "declared_width_in",
+          "gsm",
+          "status",
+          "selected_for_inspection",
+          "label_printed_at",
+          "is_sample_data",
+          "supervisor_decision"
+        ],
+        "title": "RollListItem"
+      },
       "RollOut": {
         "properties": {
           "id": {
@@ -8611,6 +9016,76 @@
         ],
         "title": "RollOut"
       },
+      "RollVideoBatch": {
+        "properties": {
+          "rolls": {
+            "items": {
+              "$ref": "#/components/schemas/RollVideoBatchItem"
+            },
+            "type": "array",
+            "maxItems": 10000,
+            "minItems": 1,
+            "title": "Rolls"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rolls"
+        ],
+        "title": "RollVideoBatch"
+      },
+      "RollVideoBatchItem": {
+        "properties": {
+          "mill_roll_no": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Mill Roll No"
+          },
+          "dye_lot": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dye Lot"
+          },
+          "declared_length_yd": {
+            "type": "number",
+            "maximum": 2000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Declared Length Yd"
+          },
+          "declared_width_in": {
+            "type": "number",
+            "maximum": 200.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Declared Width In"
+          },
+          "simulated": {
+            "type": "boolean",
+            "title": "Simulated",
+            "default": false
+          },
+          "upload_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Upload Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mill_roll_no",
+          "declared_length_yd",
+          "declared_width_in",
+          "upload_id"
+        ],
+        "title": "RollVideoBatchItem"
+      },
       "RollVideoPreview": {
         "properties": {
           "upload_id": {
@@ -8696,28 +9171,10 @@
       "RollVideoRegistration": {
         "properties": {
           "mill_roll_no": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 64
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
             "title": "Mill Roll No"
-          },
-          "declared_length_yd": {
-            "type": "number",
-            "maximum": 2000.0,
-            "exclusiveMinimum": 0.0,
-            "title": "Declared Length Yd"
-          },
-          "declared_width_in": {
-            "type": "number",
-            "maximum": 200.0,
-            "exclusiveMinimum": 0.0,
-            "title": "Declared Width In"
           },
           "dye_lot": {
             "anyOf": [
@@ -8731,6 +9188,18 @@
             ],
             "title": "Dye Lot"
           },
+          "declared_length_yd": {
+            "type": "number",
+            "maximum": 2000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Declared Length Yd"
+          },
+          "declared_width_in": {
+            "type": "number",
+            "maximum": 200.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Declared Width In"
+          },
           "simulated": {
             "type": "boolean",
             "title": "Simulated",
@@ -8739,6 +9208,7 @@
         },
         "type": "object",
         "required": [
+          "mill_roll_no",
           "declared_length_yd",
           "declared_width_in"
         ],

@@ -10,31 +10,31 @@ import { ApiError, api, hasPerm, idempotencyKey, type InspectionListItem } from 
 import { errorDetail, useInspections, useLotRolls, useLots, useMachines, useMe } from "@/lib/api/hooks";
 import { useBi } from "@/components/screenKit";
 
-function InspectionList({ items, title, canRun, abortingId, disabled, onAbort }: {
+function InspectionList({ items, title, canRun, abortingId, disabled, onAbort, recent = false }: {
   items: InspectionListItem[]; title: string; canRun: boolean; abortingId: string | null;
-  disabled: boolean; onAbort: (item: InspectionListItem) => Promise<void>;
+  disabled: boolean; onAbort: (item: InspectionListItem) => Promise<void>; recent?: boolean;
 }) {
   const t = useTranslations();
   const bi = useBi();
   return (
-    <section aria-label={title} className="rounded-lg border border-slate-200 bg-white">
-      <h2 className="border-b border-slate-100 px-4 py-2 font-semibold">{title}</h2>
+    <section aria-label={title} className={recent ? "overflow-hidden rounded-xl border border-(--te-line) bg-(--te-linen-card)" : "rounded-lg border border-slate-200 bg-white"}>
+      <h2 className={recent ? "border-b border-(--te-line) bg-(--te-head) px-5 py-3 font-semibold text-(--te-ink)" : "border-b border-slate-100 px-4 py-2 font-semibold"}>{title}</h2>
       {!items.length ? (
         <p className="p-4 text-sm text-slate-500">{t("inspect.none")}</p>
       ) : (
-        <ul className="divide-y divide-slate-100">
+        <ul className={recent ? "divide-y divide-(--te-line)" : "divide-y divide-slate-100"}>
           {items.map((i) => {
             const live = ["created", "running", "paused", "interrupted"].includes(i.status);
             return (
-              <li key={i.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
-                <div className="min-w-0 space-y-1">
+              <li key={i.id} className={`flex flex-wrap justify-between text-sm ${recent ? "items-start gap-x-4 gap-y-3 px-5 py-4 odd:bg-(--te-header) hover:bg-(--te-head)" : "items-center gap-2 px-4 py-2"}`}>
+                <div className={recent ? "min-w-0 flex-1 space-y-2" : "min-w-0 space-y-1"}>
                 <div>
                   <span className="font-mono font-semibold">{i.roll_code}</span> · {t(`istatus.${i.status}`)}
                   {i.system_verdict && ` · ${bi("System: ", "সিস্টেম: ")}${t(`verdicts.${i.system_verdict}`)}`}
                   {i.inspector && <span className="text-slate-500"> · {i.inspector}</span>}
                   {live && i.model_outdated && <span className="text-amber-700"> · {t("inspect.oldModel")}</span>}
                 </div>
-                {i.status === "completed" && <div className="flex flex-wrap gap-2 text-xs" data-testid={`inspection-progress-${i.id}`}>
+                {i.status === "completed" && <div className={`flex flex-wrap gap-2 text-xs ${recent ? "pt-1" : ""}`} data-testid={`inspection-progress-${i.id}`}>
                   <span className="rounded border border-slate-400/40 px-2 py-1">
                     {bi("QC decision: ", "QC সিদ্ধান্ত: ")}{i.final_verdict ? t(`verdicts.${i.final_verdict}`) : bi("Pending", "অপেক্ষমাণ")}
                   </span>
@@ -211,7 +211,9 @@ export default function InspectPage() {
                 <option value="">{t(rollsError ? "inspect.rollsUnavailable" : !lotRolls ? "inspect.loadingRoll" :
                   lotRolls.length ? "inspect.chooseRoll" : "inspect.noChallanRolls")}</option>
                 {lotRolls?.map((roll) => (
-                  <option key={roll.id} value={roll.roll_code}>{roll.roll_code}</option>
+                  <option key={roll.id} value={roll.roll_code}>
+                    {roll.roll_code}{roll.supervisor_decision ? ` · ${t(`verdicts.${roll.supervisor_decision}`)}` : ""}
+                  </option>
                 ))}
               </select>
             </Field>
@@ -264,7 +266,7 @@ export default function InspectPage() {
       <div className="grid gap-4 lg:grid-cols-2">
         <InspectionList items={open ?? []} title={t("inspect.open")} canRun={canRun}
           abortingId={abortingId} disabled={busy || !!abortingId} onAbort={abortInspection}/>
-        <InspectionList items={recent ?? []} title={t("inspect.recent")} canRun={canRun}
+        <InspectionList items={recent ?? []} title={t("inspect.recent")} canRun={canRun} recent
           abortingId={abortingId} disabled={busy || !!abortingId} onAbort={abortInspection}/>
       </div>
     </div>

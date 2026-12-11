@@ -6,12 +6,14 @@ Every mutation writes an audit row in the same transaction; the caller commits.
 from __future__ import annotations
 
 import re
+import tempfile
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from pathlib import Path
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from threadeye.core.ids import uuid7
@@ -20,15 +22,18 @@ from threadeye.core.scoring.profile import LotRules, RuleProfile, default_profil
 from threadeye.db import audit
 from threadeye.db.models import (
     ROLL_CODE_SEQ,
+    Blob,
     Buyer,
     Inspection,
     Lot,
     Machine,
     Roll,
     RuleProfileRow,
+    Setting,
     Supplier,
     User,
 )
+from threadeye.services import datasets
 
 DEFAULT_PROFILE_NAME = "Default 4-point"
 PARITY_PROFILE_NAME = "Simulator parity"
@@ -38,6 +43,13 @@ class ReceivingError(ValueError):
     def __init__(self, status: int, message: str) -> None:
         super().__init__(message)
         self.status = status
+
+
+def lock_lot(db: Session, lot_id: uuid.UUID) -> Lot:
+    lot = db.get(Lot, lot_id, populate_existing=True, with_for_update=True)
+    if lot is None:
+        raise ReceivingError(404, "lot not found")
+    return lot
 
 
 # ------------------------------------------------------------------------------------------- profiles
@@ -180,7 +192,11 @@ def next_roll_code(db: Session, lot: Lot | None = None) -> str:
 
 
 def add_rolls(db: Session, lot: Lot, rolls: Sequence[NewRoll], actor: User, *, ip: str | None = None) -> list[Roll]:
+    lot = lock_lot(db, lot.id)
+    check_roll_capacity(db, lot, len(rolls))
     numbers = [r.mill_roll_no.strip() for r in rolls]
+    if any(not number for number in numbers):
+        raise ReceivingError(422, "every roll needs a roll number")
     if len(set(numbers)) != len(numbers):
         raise ReceivingError(409, "the same mill roll number appears twice in this batch")
     clash = db.scalars(select(Roll.mill_roll_no).where(Roll.lot_id == lot.id, Roll.mill_roll_no.in_(numbers))).all()
@@ -217,6 +233,120 @@ def add_rolls(db: Session, lot: Lot, rolls: Sequence[NewRoll], actor: User, *, i
 
 def roll_count(db: Session, lot_id: uuid.UUID) -> int:
     return int(db.scalar(select(func.count()).select_from(Roll).where(Roll.lot_id == lot_id)) or 0)
+
+
+def check_roll_capacity(db: Session, lot: Lot, count: int) -> None:
+    if lot.decision in ACCEPTANCE_DECISIONS:
+        raise ReceivingError(409, "this challan has already been accepted")
+    if roll_count(db, lot.id) + count > lot.declared_rolls:
+        raise ReceivingError(409, "the number of rolls would exceed the declared roll count")
+
+
+def update_roll(
+    db: Session,
+    roll_id: uuid.UUID,
+    *,
+    mill_roll_no: str,
+    declared_length_yd: float,
+    declared_width_in: float,
+    dye_lot: str | None,
+    actor: User,
+    ip: str | None = None,
+) -> Roll:
+    roll = db.get(Roll, roll_id)
+    if roll is None:
+        raise ReceivingError(404, "roll not found")
+    lock_lot(db, roll.lot_id)
+    roll = db.get(Roll, roll_id, populate_existing=True, with_for_update=True)
+    assert roll is not None
+    clash = db.scalar(
+        select(Roll.id).where(Roll.lot_id == roll.lot_id, Roll.mill_roll_no == mill_roll_no, Roll.id != roll_id)
+    )
+    if clash is not None:
+        raise ReceivingError(409, f"already registered in this lot: {mill_roll_no}")
+    changes = {
+        "mill_roll_no": mill_roll_no,
+        "declared_length_yd": declared_length_yd,
+        "declared_width_in": declared_width_in,
+        "dye_lot": dye_lot,
+    }
+    before = {key: getattr(roll, key) for key in changes}
+    for key, value in changes.items():
+        setattr(roll, key, value)
+    audit.record(
+        db,
+        action="roll.update",
+        actor_user_id=actor.id,
+        actor_role=actor.role,
+        entity_type="roll",
+        entity_id=str(roll.id),
+        before=before,
+        after=changes,
+        ip=ip,
+    )
+    return roll
+
+
+def delete_lot(db: Session, lot_id: uuid.UUID, actor: User, *, ip: str | None = None) -> None:
+    lot = lock_lot(db, lot_id)
+    # Inspection creation holds the same roll lock when adding history.
+    rolls = list(db.scalars(select(Roll).where(Roll.lot_id == lot.id).order_by(Roll.id).with_for_update()))
+    if rolls and db.scalar(select(Inspection.id).where(Inspection.roll_id.in_([r.id for r in rolls])).limit(1)):
+        raise ReceivingError(409, "This challan cannot be deleted because it has inspection history.")
+
+    root = datasets.upload_root()
+    paths = list((root / ".staging").glob(f"*/{lot.id.hex}"))
+    dataset_ids = {datasets.upload_dataset_id(roll.id) for roll in rolls}
+    registry_keys = [datasets.upload_registry_key(roll.id) for roll in rolls]
+    if registry_keys:
+        registrations = list(db.scalars(select(Setting).where(Setting.key.in_(registry_keys))))
+        for registration in registrations:
+            dataset_id = registration.value.get("dataset")
+            if isinstance(dataset_id, str) and re.fullmatch(r"upload-[0-9a-f]{32}", dataset_id):
+                dataset_ids.add(dataset_id)
+            db.delete(registration)
+        db.flush()
+        shared = db.scalars(
+            select(Setting.value["dataset"].astext).where(
+                Setting.key.startswith("roll-video:"), Setting.value["dataset"].astext.in_(dataset_ids)
+            )
+        )
+        for dataset_id in dataset_ids.difference(shared):
+            db.execute(delete(Blob).where(Blob.key.startswith(f"datasets/{dataset_id}/")))
+            cache = root / dataset_id
+            if cache.is_dir():
+                paths.append(cache)
+    for roll in rolls:
+        db.delete(roll)
+    db.flush()
+    db.delete(lot)
+    audit.record(
+        db,
+        action="lot.delete",
+        actor_user_id=actor.id,
+        actor_role=actor.role,
+        entity_type="lot",
+        entity_id=str(lot.id),
+        before={"challan_no": lot.challan_no, "roll_codes": [roll.roll_code for roll in rolls]},
+        ip=ip,
+    )
+
+    if not paths:
+        db.commit()
+        return
+    # Keep files recoverable until the database deletion commits.
+    with tempfile.TemporaryDirectory(dir=root) as quarantine:
+        moved = []
+        try:
+            for index, original in enumerate(paths):
+                target = Path(quarantine) / str(index)
+                original.rename(target)
+                moved.append((target, original))
+            db.commit()
+        except Exception:
+            for target, original in reversed(moved):
+                target.rename(original)
+            raise
 
 
 @dataclass(frozen=True)
@@ -273,6 +403,7 @@ ROLL_FAILED_DECISIONS = frozenset({"REJECT", "ACCEPT_WITH_CLAIM"})
 """A supervisor's roll decisions that count as a failed roll for the lot: accepted with a claim is still a roll
 the mill delivered below standard."""
 LOT_DECISIONS = ("ACCEPT", "ACCEPT_WITH_REJECTS", "REJECT", "INSPECT_ALL")
+ACCEPTANCE_DECISIONS = frozenset({"ACCEPT", "ACCEPT_WITH_REJECTS"})
 
 
 def claim_block_reason(decision: str | None, claim_rolls: int) -> str | None:
@@ -316,7 +447,7 @@ def lot_summary(db: Session, lot: Lot) -> LotSummary:
         done = db.scalars(
             select(Inspection)
             .where(Inspection.roll_id.in_([r.id for r in rolls]), Inspection.finalized_at.is_not(None))
-            .order_by(Inspection.finalized_at)
+            .order_by(Inspection.finalized_at, Inspection.id)
         )
         for insp in done:
             latest[insp.roll_id] = insp
@@ -329,13 +460,23 @@ def lot_summary(db: Session, lot: Lot) -> LotSummary:
 
 
 def decide_lot(db: Session, lot: Lot, decision: str, reason: str, actor: User, *, ip: str | None = None) -> LotSummary:
-    """The supervisor's decision on the delivery. Not before the sample is inspected; the verdict it was taken
-    on is kept with it. Once recorded, the delivery decision is immutable."""
-    if lot.decision is not None:
-        raise ReceivingError(409, "a decision has already been recorded for this delivery and cannot be changed")
+    """Record a delivery decision together with the computed verdict at the time."""
     if decision not in LOT_DECISIONS:
         raise ReceivingError(422, f"unknown lot decision {decision!r}")
+    lot = lock_lot(db, lot.id)
+    if lot.decision == decision and lot.decision_reason == reason:
+        return lot_summary(db, lot)
+    # Inspect-all requests direct the work before final disposition.
+    if lot.decision and lot.decision != "INSPECT_ALL":
+        raise ReceivingError(409, "The final challan decision has already been recorded.")
+    if lot.decision == decision == "INSPECT_ALL":
+        raise ReceivingError(409, "A full inspection has already been requested.")
     summary = lot_summary(db, lot)
+    if decision in ACCEPTANCE_DECISIONS and (
+        len(summary.rolls) < lot.declared_rolls
+        or any(not item.inspection or not item.inspection.final_verdict for item in summary.rolls)
+    ):
+        raise ReceivingError(409, "Record a Supervisor decision for every roll before accepting this challan.")
     if summary.result.status == "PENDING_SAMPLE":
         raise ReceivingError(
             409, f"inspect the sample first: {summary.result.inspected} of {summary.result.required_sample} rolls"

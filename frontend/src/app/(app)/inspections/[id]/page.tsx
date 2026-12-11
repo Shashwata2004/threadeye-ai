@@ -86,6 +86,9 @@ function DecisionPanel({ id, insp }: { id: string; insp: Inspection }) {
       });
       if (data) {
         queryClient.setQueryData(["inspection", id], data);
+        void Promise.all([["inspections"], ["lot-verdict"], ["lot-rolls"]].map(
+          (queryKey) => queryClient.invalidateQueries({ queryKey }),
+        ));
         setSaved(true);
         try {sessionStorage.removeItem(`threadeye.decision.${id}`);} catch { /* Optional draft storage. */ }
         void promptForDeliveryDecision();

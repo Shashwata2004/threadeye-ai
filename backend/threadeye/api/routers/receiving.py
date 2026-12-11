@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import tempfile
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from sqlalchemy import func, select
@@ -28,8 +28,13 @@ from threadeye.api.schemas.receiving import (
     MachineOut,
     MillScorecard,
     NamedRef,
+    RegistrationSuggestions,
+    RollDetails,
+    RollListItem,
     RollOut,
     RollsBulkCreate,
+    RollVideoBatch,
+    RollVideoBatchItem,
     RollVideoPreview,
     RollVideoRegistration,
     RuleProfileSummary,
@@ -41,7 +46,7 @@ from threadeye.api.schemas.receiving import (
     SupplierOut,
 )
 from threadeye.db import audit
-from threadeye.db.models import Buyer, Lot, Machine, Roll, RuleProfileRow, Setting, Supplier, User
+from threadeye.db.models import Buyer, Inspection, Lot, Machine, Roll, RuleProfileRow, Setting, Supplier, User
 from threadeye.db.session import get_db
 from threadeye.reports.labels import LabelData, build_labels_pdf
 from threadeye.security.rbac import Perm, has_perm
@@ -133,6 +138,38 @@ def _pdf(content: bytes, filename: str) -> Response:
     )
 
 
+def _suggestions[T](values: Iterable[T | None]) -> list[T]:
+    return list(dict.fromkeys(value for value in values if value is not None and value != ""))[:100]
+
+
+@router.get(
+    "/receiving/suggestions",
+    response_model=RegistrationSuggestions,
+    dependencies=[Depends(require(Perm.ROLLS_WRITE))],
+)
+def registration_suggestions(db: Session = Depends(get_db)) -> RegistrationSuggestions:
+    lots = db.execute(
+        select(Lot.challan_no, Lot.order_ref, Lot.fabric_type, Lot.colour)
+        .order_by(Lot.created_at.desc(), Lot.id.desc())
+        .limit(1000)
+    ).all()
+    rolls = db.execute(
+        select(Roll.mill_roll_no, Roll.dye_lot, Roll.declared_length_yd, Roll.declared_width_in)
+        .order_by(Roll.roll_code.desc())
+        .limit(1000)
+    ).all()
+    return RegistrationSuggestions(
+        challan_no=_suggestions(lot.challan_no for lot in lots),
+        order_ref=_suggestions(lot.order_ref for lot in lots),
+        fabric_type=_suggestions(lot.fabric_type for lot in lots),
+        colour=_suggestions(lot.colour for lot in lots),
+        mill_roll_no=_suggestions(roll.mill_roll_no for roll in rolls),
+        dye_lot=_suggestions(roll.dye_lot for roll in rolls),
+        declared_length_yd=_suggestions(roll.declared_length_yd for roll in rolls),
+        declared_width_in=_suggestions(roll.declared_width_in for roll in rolls),
+    )
+
+
 # ------------------------------------------------------------------------------------------- master data
 @router.get("/suppliers", response_model=list[SupplierOut], dependencies=[Depends(require(Perm.MASTER_DATA_READ))])
 def list_suppliers(db: Session = Depends(get_db)) -> list[Supplier]:
@@ -216,6 +253,19 @@ def create_lot(
 @router.get("/lots/{lot_id}", response_model=LotOut, dependencies=[Depends(require(Perm.LOTS_READ))])
 def get_lot(lot_id: uuid.UUID, db: Session = Depends(get_db)) -> LotOut:
     return _lot_out(db, _get_lot(db, lot_id))
+
+
+@router.delete("/lots/{lot_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_lot(
+    lot_id: uuid.UUID,
+    request: Request,
+    actor: User = Depends(require(Perm.LOTS_DELETE)),
+    db: Session = Depends(get_db),
+) -> None:
+    try:
+        svc.delete_lot(db, lot_id, actor, ip=client_ip(request))
+    except svc.ReceivingError as exc:
+        raise _fail(exc) from exc
 
 
 def _verdict_out(db: Session, lot: Lot, summary: svc.LotSummary) -> LotVerdictOut:
@@ -332,7 +382,7 @@ def decide_lot(
     actor: User = Depends(require(Perm.VERDICT_DECIDE)),
     db: Session = Depends(get_db),
 ) -> LotVerdictOut:
-    """Record the supervisor's one-time, immutable delivery decision; audited."""
+    """Record a final delivery decision once. Acceptance needs a Supervisor decision for every roll."""
     lot = _get_lot(db, lot_id, lock=True)
     try:
         summary = svc.decide_lot(db, lot, body.decision, body.reason, actor, ip=client_ip(request))
@@ -404,6 +454,12 @@ async def upload_roll_video(
         except roll_uploads.VideoUploadError as exc:
             raise HTTPException(422, str(exc)) from exc
         target = stage / upload_id.hex
+        lot = _get_lot(db, lot_id, lock=True)
+        _require_local_upload(lot)
+        try:
+            svc.check_roll_capacity(db, lot, 1)
+        except svc.ReceivingError as exc:
+            raise _fail(exc) from exc
         folder.rename(target)
     calibrated = info.calibrated_source
     simulated = (
@@ -424,6 +480,79 @@ async def upload_roll_video(
     )
 
 
+def _register_roll_videos(
+    db: Session,
+    lot_id: uuid.UUID,
+    items: list[RollVideoBatchItem],
+    actor: User,
+    ip: str | None,
+) -> list[Roll]:
+    lot = _get_lot(db, lot_id, lock=True)
+    _require_local_upload(lot)
+    if len({item.upload_id for item in items}) != len(items):
+        raise HTTPException(422, "Use a separate uploaded video for each roll.")
+    existing: dict[uuid.UUID, Roll] = {}
+    pending = []
+    stage_root = _video_stage(actor.id, lot_id)
+    for item in items:
+        registered = db.get(Setting, datasets.upload_registry_key(item.upload_id))
+        if registered is not None and registered.value.get("uploaded_by") == str(actor.id):
+            roll = db.get(Roll, item.upload_id)
+            if roll is not None and roll.lot_id == lot.id:
+                existing[item.upload_id] = roll
+                continue
+        stage = stage_root / item.upload_id.hex
+        if not (stage / "roll_video.mp4").is_file():
+            raise HTTPException(404, "Upload the roll video again.")
+        pending.append((item, stage))
+    if not pending:
+        return [existing[item.upload_id] for item in items]
+
+    moved = []
+    try:
+        svc.check_roll_capacity(db, lot, len(pending))
+        details = []
+        for item, stage in pending:
+            dataset_id = datasets.upload_dataset_id(item.upload_id)
+            info = roll_uploads.probe(stage / "roll_video.mp4")
+            roll_uploads.write_track(stage, info, item.declared_length_yd, item.declared_width_in, item.simulated)
+            if get_settings().is_cloud:
+                datasets.save_shared_upload(db, dataset_id, stage)
+            db.add(
+                Setting(
+                    key=datasets.upload_registry_key(item.upload_id),
+                    value={"dataset": dataset_id, "uploaded_by": str(actor.id)},
+                )
+            )
+            details.append(
+                svc.NewRoll(
+                    item.mill_roll_no,
+                    (item.dye_lot or "").strip() or None,
+                    item.declared_length_yd,
+                    item.declared_width_in,
+                    None,
+                    id=item.upload_id,
+                    roll_code=svc.next_roll_code(db, lot),
+                )
+            )
+        for roll in svc.add_rolls(db, lot, details, actor, ip=ip):
+            existing[roll.id] = roll
+        for item, stage in pending:
+            target = datasets.upload_root() / datasets.upload_dataset_id(item.upload_id)
+            stage.rename(target)
+            moved.append((target, stage))
+        db.commit()
+    except roll_uploads.VideoUploadError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except svc.ReceivingError as exc:
+        raise _fail(exc) from exc
+    except Exception:
+        for target, stage in reversed(moved):
+            target.rename(stage)
+        raise
+    return [existing[item.upload_id] for item in items]
+
+
 @router.post("/lots/{lot_id}/roll-video/{upload_id}", response_model=RollOut, status_code=201)
 def register_roll_video(
     lot_id: uuid.UUID,
@@ -433,56 +562,19 @@ def register_roll_video(
     actor: User = Depends(require(Perm.ROLLS_WRITE)),
     db: Session = Depends(get_db),
 ) -> Roll:
-    lot = _get_lot(db, lot_id, lock=True)
-    _require_local_upload(lot)
-    registry_key = datasets.upload_registry_key(upload_id)
-    registered = db.get(Setting, registry_key)
-    if registered is not None and registered.value.get("uploaded_by") == str(actor.id):
-        existing = db.get(Roll, upload_id)
-        if existing is not None and existing.lot_id == lot.id:
-            return existing
-    stage = _video_stage(actor.id, lot_id) / upload_id.hex
-    if not (stage / "roll_video.mp4").is_file():
-        raise HTTPException(404, "Upload the roll video again.")
-    code = svc.next_roll_code(db, lot)
-    number = (body.mill_roll_no or "").strip() or code
-    dataset_id = datasets.upload_dataset_id(upload_id)
-    target = datasets.upload_root() / dataset_id
-    try:
-        info = roll_uploads.probe(stage / "roll_video.mp4")
-        roll_uploads.write_track(stage, info, body.declared_length_yd, body.declared_width_in, body.simulated)
-        if get_settings().is_cloud:
-            datasets.save_shared_upload(db, dataset_id, stage)
-        roll = svc.add_rolls(
-            db,
-            lot,
-            [
-                svc.NewRoll(
-                    number,
-                    (body.dye_lot or "").strip() or None,
-                    body.declared_length_yd,
-                    body.declared_width_in,
-                    None,
-                    id=upload_id,
-                    roll_code=code,
-                )
-            ],
-            actor,
-            ip=client_ip(request),
-        )[0]
-        db.add(Setting(key=registry_key, value={"dataset": dataset_id, "uploaded_by": str(actor.id)}))
-        stage.rename(target)
-        try:
-            db.commit()
-        except Exception:
-            if not stage.exists():
-                target.rename(stage)
-            raise
-    except roll_uploads.VideoUploadError as exc:
-        raise HTTPException(422, str(exc)) from exc
-    except svc.ReceivingError as exc:
-        raise _fail(exc) from exc
-    return roll
+    item = RollVideoBatchItem(upload_id=upload_id, **body.model_dump())
+    return _register_roll_videos(db, lot_id, [item], actor, client_ip(request))[0]
+
+
+@router.post("/lots/{lot_id}/roll-videos", response_model=list[RollOut], status_code=201)
+def register_roll_videos(
+    lot_id: uuid.UUID,
+    body: RollVideoBatch,
+    request: Request,
+    actor: User = Depends(require(Perm.ROLLS_WRITE)),
+    db: Session = Depends(get_db),
+) -> list[Roll]:
+    return _register_roll_videos(db, lot_id, body.rolls, actor, client_ip(request))
 
 
 @router.get(
@@ -521,16 +613,30 @@ def lot_labels_pdf(
 
 
 # ------------------------------------------------------------------------------------------- rolls
-@router.get("/rolls", response_model=list[RollOut], dependencies=[Depends(require(Perm.ROLLS_READ))])
+@router.get("/rolls", response_model=list[RollListItem], dependencies=[Depends(require(Perm.ROLLS_READ))])
 def list_rolls(
-    lot_id: uuid.UUID | None = None, status_filter: str | None = None, db: Session = Depends(get_db)
-) -> list[Roll]:
-    q = select(Roll).order_by(Roll.roll_code).limit(1000)
-    if lot_id:
-        q = q.where(Roll.lot_id == lot_id)
+    lot_id: uuid.UUID | None = None,
+    status_filter: str | None = None,
+    code: Annotated[str | None, Query(max_length=32)] = None,
+    db: Session = Depends(get_db),
+) -> list[RollListItem]:
+    decision = (
+        select(Inspection.final_verdict)
+        .where(Inspection.roll_id == Roll.id, Inspection.finalized_at.is_not(None))
+        .order_by(Inspection.finalized_at.desc(), Inspection.id.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    q = select(Roll, decision).order_by(Roll.roll_code)
+    q = q.where(Roll.lot_id == lot_id) if lot_id else q.limit(1000)
+    if code:
+        q = q.where(Roll.roll_code.startswith(code.strip().upper(), autoescape=True))
     if status_filter:
         q = q.where(Roll.status == status_filter)
-    return list(db.scalars(q))
+    return [
+        RollListItem(**RollOut.model_validate(roll).model_dump(), supervisor_decision=verdict)
+        for roll, verdict in db.execute(q)
+    ]
 
 
 @router.get("/rolls/by-code/{roll_code}", response_model=RollOut, dependencies=[Depends(require(Perm.ROLLS_READ))])
@@ -546,6 +652,22 @@ def get_roll(roll_id: uuid.UUID, db: Session = Depends(get_db)) -> Roll:
     roll = db.get(Roll, roll_id)
     if roll is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "roll not found")
+    return roll
+
+
+@router.patch("/rolls/{roll_id}", response_model=RollOut)
+def update_roll(
+    roll_id: uuid.UUID,
+    body: RollDetails,
+    request: Request,
+    actor: User = Depends(require(Perm.ROLLS_WRITE)),
+    db: Session = Depends(get_db),
+) -> Roll:
+    try:
+        roll = svc.update_roll(db, roll_id, **body.model_dump(), actor=actor, ip=client_ip(request))
+    except svc.ReceivingError as exc:
+        raise _fail(exc) from exc
+    db.commit()
     return roll
 
 
