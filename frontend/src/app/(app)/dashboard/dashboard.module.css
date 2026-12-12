@@ -89,7 +89,7 @@
 .filters :is(input, select, button) {
   background: var(--app-surface);
   color: var(--app-text);
-  border: 1px solid var(--app-line);
+  border: 1px solid var(--app-control-line);
   border-radius: .65rem;
   min-height: 2.75rem;
   min-width: 0;
@@ -128,8 +128,11 @@
 
 .metric {
   display: grid;
+  grid-template-columns: 2.2rem minmax(0, 1fr);
+  grid-template-rows: auto auto 1fr;
+  align-items: center;
   align-content: start;
-  gap: .45rem;
+  gap: .6rem;
 }
 
 .metricIcon {
@@ -154,6 +157,15 @@
   font-size: .875rem;
   font-weight: 650;
   color: var(--app-muted);
+  line-height: 1.35;
+}
+
+.metricValue, .metric .note {
+  grid-column: 1 / -1;
+}
+
+.metric .note {
+  align-self: start;
 }
 
 .metricValue {
@@ -226,9 +238,10 @@
 
 @container (width >= 54rem) {
   .filters { grid-template-columns: minmax(21rem, 1.45fr) repeat(2, minmax(0, 1fr)); }
+  .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .dateField { grid-column: auto; }
 }
 
-@container (width >= 63rem) {
+@container (width >= 68rem) {
   .metrics { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }

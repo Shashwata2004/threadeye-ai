@@ -16,49 +16,53 @@ const cuttingTones = { draft: "caution", approved: "positive", acknowledged: "po
   not_ready: "neutral", not_issued: "neutral" } as const;
 const receiptTones = { ...cuttingTones, draft: "neutral", approved: "caution" } as const;
 
-function InspectionList({ items, title, canRun, abortingId, disabled, onAbort, recent = false }: {
+function InspectionList({ items, title, canRun, abortingId, disabled, onAbort, pending, error }: {
   items: InspectionListItem[]; title: string; canRun: boolean; abortingId: string | null;
-  disabled: boolean; onAbort: (item: InspectionListItem) => Promise<void>; recent?: boolean;
+  disabled: boolean; onAbort: (item: InspectionListItem) => Promise<void>; pending: boolean; error: Error | null;
 }) {
   const t = useTranslations();
   const bi = useBi();
   return (
-    <section aria-label={title} className={recent ? "overflow-hidden rounded-xl border border-(--te-line) bg-(--te-linen-card)" : "rounded-lg border border-slate-200 bg-white"}>
-      <h2 className={recent ? "border-b border-(--te-line) bg-(--te-head) px-5 py-3 font-semibold text-(--te-ink)" : "border-b border-slate-100 px-4 py-2 font-semibold"}>{title}</h2>
-      {!items.length ? (
-        <p className="p-4 text-sm text-slate-500">{t("inspect.none")}</p>
+    <section aria-label={title} className={styles.panel}>
+      <h2>{title}</h2>
+      {error ? (
+        <p role="alert" className={styles.message}>{t("inspect.listError", {detail: errorDetail(error, error instanceof ApiError ? error.status : 0)})}</p>
+      ) : pending ? (
+        <p role="status" className={styles.message}>{t("inspect.listLoading")}</p>
+      ) : !items.length ? (
+        <p className={styles.message}>{t("inspect.none")}</p>
       ) : (
-        <ul className={recent ? "divide-y divide-(--te-line)" : "divide-y divide-slate-100"}>
+        <ul className={styles.rows}>
           {items.map((i) => {
             const live = ["created", "running", "paused", "interrupted"].includes(i.status);
             return (
-              <li key={i.id} className={`flex flex-wrap justify-between text-sm ${recent ? "items-start gap-x-4 gap-y-3 px-5 py-4 odd:bg-(--te-header) hover:bg-(--te-head)" : "items-center gap-2 px-4 py-2"}`}>
-                <div className={recent ? "min-w-0 flex-1 space-y-2" : "min-w-0 space-y-1"}>
-                <div className={recent ? styles.identity : undefined}>
-                  <span className="font-mono font-semibold">{i.roll_code}</span> · {t(`istatus.${i.status}`)}
-                  {i.system_verdict && ` · ${bi("System: ", "সিস্টেম: ")}${t(`verdicts.${i.system_verdict}`)}`}
-                  {i.inspector && <span className="text-slate-500"> · {i.inspector}</span>}
-                  {live && i.model_outdated && <span className="text-amber-700"> · {t("inspect.oldModel")}</span>}
-                </div>
-                {i.status === "completed" && <div className={`flex flex-wrap gap-2 text-xs ${recent ? "pt-1" : ""}`} data-testid={`inspection-progress-${i.id}`}>
-                  <span className={recent ? styles.capsule : "rounded border border-slate-400/40 px-2 py-1"}
-                    data-tone={recent ? (i.final_verdict ? verdictTones[i.final_verdict] : "caution") : undefined}>
-                    {bi("QC decision: ", "QC সিদ্ধান্ত: ")}{i.final_verdict ? t(`verdicts.${i.final_verdict}`) : bi("Pending", "অপেক্ষমাণ")}
-                  </span>
-                  <span className={recent ? styles.capsule : "rounded border border-slate-400/40 px-2 py-1"}
-                    data-tone={recent ? cuttingTones[i.cutting_status] : undefined}>
-                    {bi("Cutting instructions: ", "কাটিং নির্দেশনা: ")}{i.cutting_status === "approved" || i.cutting_status === "acknowledged" ?
-                      bi("Approved", "অনুমোদিত") : i.cutting_status === "not_ready" ? bi("Inspection not finalized", "পরিদর্শন চূড়ান্ত হয়নি") :
-                      i.cutting_status === "draft" ? bi("Draft, awaiting approval", "খসড়া, অনুমোদন হয়নি") :
-                      bi("Not issued", "দেওয়া হয়নি")}
-                  </span>
-                  <span className={recent ? styles.capsule : "rounded border border-slate-400/40 px-2 py-1"}
-                    data-tone={recent ? receiptTones[i.cutting_status] : undefined}>
-                    {bi("Cutting master receipt: ", "কাটিং মাস্টারের গ্রহণ: ")}{i.cutting_status === "acknowledged" ?
-                      bi("Acknowledged", "নিশ্চিত করেছেন") : i.cutting_status === "approved" ? bi("Awaiting receipt", "অপেক্ষমাণ") :
-                      bi("Instructions not yet approved", "নির্দেশনা এখনও অনুমোদিত নয়")}
-                  </span>
-                </div>}
+              <li key={i.id} className={styles.row}>
+                <div className={styles.details}>
+                  <div className={styles.identity}>
+                    <span className="font-mono font-semibold">{i.roll_code}</span> · {t(`istatus.${i.status}`)}
+                    {i.system_verdict && ` · ${bi("System: ", "সিস্টেম: ")}${t(`verdicts.${i.system_verdict}`)}`}
+                    {i.inspector && <span className="text-slate-500"> · {i.inspector}</span>}
+                    {live && i.model_outdated && <span className="text-amber-700"> · {t("inspect.oldModel")}</span>}
+                  </div>
+                  {i.status === "completed" && <div className="flex flex-wrap gap-2 pt-1 text-xs" data-testid={`inspection-progress-${i.id}`}>
+                    <span className={styles.capsule}
+                      data-tone={i.final_verdict ? verdictTones[i.final_verdict] : "caution"}>
+                      {bi("QC decision: ", "QC সিদ্ধান্ত: ")}{i.final_verdict ? t(`verdicts.${i.final_verdict}`) : bi("Pending", "অপেক্ষমাণ")}
+                    </span>
+                    <span className={styles.capsule}
+                      data-tone={cuttingTones[i.cutting_status]}>
+                      {bi("Cutting instructions: ", "কাটিং নির্দেশনা: ")}{i.cutting_status === "approved" || i.cutting_status === "acknowledged" ?
+                        bi("Approved", "অনুমোদিত") : i.cutting_status === "not_ready" ? bi("Inspection not finalized", "পরিদর্শন চূড়ান্ত হয়নি") :
+                        i.cutting_status === "draft" ? bi("Draft, awaiting approval", "খসড়া, অনুমোদন হয়নি") :
+                        bi("Not issued", "দেওয়া হয়নি")}
+                    </span>
+                    <span className={styles.capsule}
+                      data-tone={receiptTones[i.cutting_status]}>
+                      {bi("Cutting master receipt: ", "কাটিং মাস্টারের গ্রহণ: ")}{i.cutting_status === "acknowledged" ?
+                        bi("Acknowledged", "নিশ্চিত করেছেন") : i.cutting_status === "approved" ? bi("Awaiting receipt", "অপেক্ষমাণ") :
+                        bi("Instructions not yet approved", "নির্দেশনা এখনও অনুমোদিত নয়")}
+                    </span>
+                  </div>}
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
                   <Link
@@ -92,8 +96,8 @@ export default function InspectPage() {
   const { data: me } = useMe();
   const canRun = hasPerm(me, "inspections.run");
   const { data: machines } = useMachines();
-  const { data: open } = useInspections({ open_only: true });
-  const { data: recent } = useInspections({ limit: 10 });
+  const open = useInspections({ open_only: true });
+  const recent = useInspections({ limit: 10 });
 
   const [rollCode, setRollCode] = useState("");
   const [lotId, setLotId] = useState("");
@@ -178,14 +182,14 @@ export default function InspectPage() {
   }
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-brand-navy">{t("inspect.title")}</h1>
+    <div className={styles.page}>
+      <div className={styles.heading}>
+        <h1>{t("inspect.title")}</h1>
         <p className="text-slate-600">{t("inspect.subtitle")}</p>
       </div>
 
       {canRun ? (
-        <form onSubmit={load} className="grid max-w-3xl gap-4 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-2">
+        <form onSubmit={load} className={styles.form}>
           <Field label={t("inspect.challan")}>
             <select
               value={lotId}
@@ -228,7 +232,7 @@ export default function InspectPage() {
             </Field>
           )}
           {selectionError instanceof ApiError && [401, 403].includes(selectionError.status) && (
-            <p role="alert" className="text-sm text-red-700 sm:col-span-2">{t("inspect.selectionDenied")}</p>
+            <p role="alert" className="col-span-full text-sm text-red-700">{t("inspect.selectionDenied")}</p>
           )}
           <Field label={t("inspect.manualRollCode")} wide>
             <input
@@ -255,11 +259,11 @@ export default function InspectPage() {
             </select>
           </Field>
           {error && (
-            <p role="alert" className="text-sm text-red-700 sm:col-span-2">
+            <p role="alert" className="col-span-full text-sm text-red-700">
               {error}
             </p>
           )}
-          <div className="sm:col-span-2">
+          <div className="col-span-full">
             <Button type="submit" disabled={busy || !!abortingId || !chosenRollCode || !machineId} data-testid="load-roll">
               {busy ? t("inspect.loadingRoll") : t("inspect.load")}
             </Button>
@@ -272,10 +276,10 @@ export default function InspectPage() {
       {abortError && <p role="alert" className="rounded border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-700">{abortError}</p>}
       {notice && <p role="status" className="rounded border border-teal-500/40 bg-teal-500/10 p-3 text-sm text-teal-700">{notice}</p>}
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <InspectionList items={open ?? []} title={t("inspect.open")} canRun={canRun}
+      <div className={styles.lists}>
+        <InspectionList items={open.data ?? []} pending={open.isPending} error={open.error} title={t("inspect.open")} canRun={canRun}
           abortingId={abortingId} disabled={busy || !!abortingId} onAbort={abortInspection}/>
-        <InspectionList items={recent ?? []} title={t("inspect.recent")} canRun={canRun} recent
+        <InspectionList items={recent.data ?? []} pending={recent.isPending} error={recent.error} title={t("inspect.recent")} canRun={canRun}
           abortingId={abortingId} disabled={busy || !!abortingId} onAbort={abortInspection}/>
       </div>
     </div>

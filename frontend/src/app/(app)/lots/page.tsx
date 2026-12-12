@@ -296,7 +296,7 @@ export default function LotsPage() {
         {deleteError && <p role="alert" className="mt-3 text-sm text-red-700">{deleteError}</p>}
         <div className="mt-5 flex justify-end gap-3">
           <Button variant="secondary" disabled={deleting} onClick={() => dialog.current?.close()}>{t("lots.cancel")}</Button>
-          <Button disabled={deleting} onClick={deleteChallan} className="bg-red-700">
+          <Button disabled={deleting} onClick={deleteChallan} className="te-operation-danger bg-red-700">
             {t(deleting ? "lots.deleting" : "lots.confirmDelete")}
           </Button>
         </div>

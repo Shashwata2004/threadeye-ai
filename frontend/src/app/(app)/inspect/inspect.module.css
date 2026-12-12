@@ -1,3 +1,108 @@
+.page {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  max-width: 88rem;
+  margin-inline: auto;
+  container-type: inline-size;
+}
+
+.heading {
+  padding: .2rem .95rem;
+  border-inline-start: .3rem solid var(--app-accent);
+  border-radius: .2rem;
+}
+
+.heading h1 {
+  margin: 0 0 .35rem;
+  font: 700 clamp(1.75rem, 3vw, 2.6rem)/1.15 var(--te-serif);
+}
+
+.heading p {
+  color: var(--app-muted);
+}
+
+.form, .panel {
+  min-width: 0;
+  border: 1px solid var(--app-line);
+  border-radius: 1rem;
+  background: var(--app-surface);
+  box-shadow: 0 2px 5px rgb(15 36 45 / 6%);
+}
+
+.form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  width: min(100%, 50rem);
+  padding: clamp(.85rem, 1.5vw, 1.25rem);
+}
+
+.form > label:has(input) {
+  grid-column: 1 / -1;
+}
+
+.lists {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem;
+}
+
+.panel > h2 {
+  border-bottom: 1px solid var(--app-line);
+  border-radius: 1rem 1rem 0 0;
+  padding: .75rem 1rem;
+  background: var(--app-subtle);
+  font-weight: 650;
+}
+
+.message {
+  padding: .85rem 1rem;
+  color: var(--app-muted);
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+}
+
+.message[role="alert"] {
+  color: #942f36;
+}
+
+:global([data-theme="dark"]) .message[role="alert"] { color: #fac2bf; }
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: .6rem 1rem;
+  padding: .8rem 1rem;
+  font-size: .875rem;
+}
+
+.row + .row {
+  border-top: 1px solid var(--app-line);
+}
+
+.row:focus-within, .row:hover {
+  background: var(--app-subtle);
+}
+
+.row:last-child {
+  border-radius: 0 0 1rem 1rem;
+}
+
+.details {
+  flex: 1 1 13rem;
+  min-width: 0;
+}
+
 .identity {
   overflow-wrap: anywhere;
 }
@@ -22,3 +127,11 @@
 :global([data-theme="dark"]) .capsule[data-tone="positive"] { --capsule-color: #a4e7cd; }
 :global([data-theme="dark"]) .capsule[data-tone="caution"] { --capsule-color: #f5d398; }
 :global([data-theme="dark"]) .capsule[data-tone="negative"] { --capsule-color: #fac2bf; }
+
+@container (width >= 31rem) {
+  .form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@container (width >= 52rem) {
+  .lists { grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); }
+}

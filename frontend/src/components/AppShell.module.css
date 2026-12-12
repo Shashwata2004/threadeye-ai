@@ -1,11 +1,20 @@
-.shell {
+.shell:global(.te-linen) {
   --app-accent: #08726a;
   --app-focus: #08726a;
   --app-line: #d6ccba;
   --app-surface: #fffcf5;
+  --app-subtle: #f4ede0;
+  --app-control: #fffdf8;
+  --app-control-line: #958674;
   --app-text: #132d42;
   --app-muted: #46566a;
   --app-hover: #e1f2e9;
+  --app-primary: #08726a;
+  --app-primary-hover: #075e57;
+  --app-on-primary: #fffdf8;
+  --app-danger: #a4262c;
+  --app-danger-hover: #8a1f24;
+  --app-on-danger: #fffdf8;
   --sidebar-bg: #132b39;
   --sidebar-text: #e8f1ef;
   --sidebar-accent: #95e0ce;
@@ -13,21 +22,145 @@
   --te-linen: #f6f1e7;
   --te-thread-a: rgb(166 129 82 / 5%);
   --te-thread-b: rgb(255 255 255 / 22%);
+  --te-linen-card: var(--app-surface);
+  --te-header: var(--app-surface);
+  --te-head: var(--app-subtle);
+  --te-ink: var(--app-text);
+  --te-ink-soft: var(--app-muted);
+  --te-muted: var(--app-muted);
+  --te-faint: var(--app-muted);
+  --te-line: var(--app-line);
+  --te-line-soft: var(--app-line);
+  --te-card-border: var(--app-line);
+  --te-accent: var(--app-accent);
+  --te-btn-bg: var(--app-surface);
+  --te-btn-bg-hover: var(--app-hover);
+  --te-btn-border: var(--app-control-line);
+  --te-card-thread: transparent;
+  --te-card-drop: rgb(15 36 45 / 8%);
   background-color: var(--te-linen);
+  color: var(--app-text);
+  color-scheme: light;
 }
 
-.shell[data-theme="dark"] {
+.shell:global(.te-linen)[data-theme="dark"] {
   --app-accent: #9ce3d2;
   --app-focus: #9ce3d2;
   --app-line: #3a5664;
   --app-surface: #182f3f;
+  --app-subtle: #203b4b;
+  --app-control: #122937;
+  --app-control-line: #6e8995;
   --app-text: #f1f3e9;
   --app-muted: #c2d0d8;
   --app-hover: #244753;
+  --app-primary: #a0e4d3;
+  --app-primary-hover: #bbefe1;
+  --app-on-primary: #102b35;
+  --app-danger: #f2a6a0;
+  --app-danger-hover: #f7c0bb;
+  --app-on-danger: #3b0d10;
   --sidebar-bg: #102634;
   --te-linen: #112532;
   --te-thread-a: rgb(126 169 184 / 5%);
   --te-thread-b: rgb(126 169 184 / 5%);
+  color-scheme: dark;
+}
+
+/* Existing operational surfaces share the shell palette, including plain utility-based cards. */
+.shell:global(.te-linen) :global(.bg-white) { background-color: var(--app-surface); }
+.shell:global(.te-linen) :is(:global(.bg-slate-50), :global(.bg-slate-100), :global(.bg-slate-200)) {
+  background-color: var(--app-subtle);
+}
+.shell:global(.te-linen) :is(:global(.border-slate-100), :global(.border-slate-200), :global(.border-slate-300)),
+.shell:global(.te-linen) :is(:global(.divide-slate-100), :global(.divide-slate-200)) > :not(:last-child) {
+  border-color: var(--app-line);
+}
+.shell:global(.te-linen) :is(:global(.hover\:bg-slate-50), :global(.hover\:bg-slate-100)):hover {
+  background-color: var(--app-hover);
+}
+.shell:global(.te-linen)[data-theme="dark"] :global(.text-red-600) {
+  color: #f19a8f;
+}
+.shell:global(.te-linen)[data-theme="dark"] :is(:global(.text-emerald-600), :global(.text-emerald-700)) {
+  color: #7fdcb0;
+}
+
+.shell :is(.main, .controls) :focus-visible {
+  outline: 2px solid var(--app-focus);
+  outline-offset: 2px;
+}
+
+.main fieldset {
+  min-width: 0;
+}
+.main input[type="file"] {
+  max-width: 100%;
+}
+
+.shell .main :is(input:not([type]), input:is([type="text"], [type="search"], [type="number"], [type="date"], [type="time"], [type="datetime-local"], [type="url"], [type="email"], [type="tel"], [type="password"]), select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 2.625rem;
+  border: 1px solid var(--app-control-line);
+  border-radius: .625rem;
+  padding: .45rem .7rem;
+  background-color: var(--app-control);
+  color: var(--app-text);
+}
+
+/* Unlayered shell rules outrank Tailwind's layered disabled: utilities, so restate a clear muted state. */
+.shell .main :is(input:not([type]), input:is([type="text"], [type="search"], [type="number"], [type="date"], [type="time"], [type="datetime-local"], [type="url"], [type="email"], [type="tel"], [type="password"]), select, textarea):disabled {
+  border-color: var(--app-line);
+  background-color: var(--app-subtle);
+  color: var(--app-muted);
+  -webkit-text-fill-color: var(--app-muted);
+  opacity: .8;
+}
+
+.shell .main :is(input, textarea)::placeholder { color: var(--app-muted); }
+.shell .main :is(input, select, textarea):disabled { cursor: not-allowed; }
+
+.shell :global(.te-operation-button) {
+  min-height: 2.625rem;
+  border-radius: .625rem;
+}
+/* Specificity outranks screens.css `[data-theme="dark"] .te-screen .text-white` so dark primary buttons keep dark ink on mint. */
+.shell:global(.te-linen)[data-theme] :global(.te-operation-primary) {
+  background-color: var(--app-primary);
+  color: var(--app-on-primary);
+}
+.shell:global(.te-linen)[data-theme] :global(.te-operation-primary):not([aria-disabled="true"]):not(:disabled):hover {
+  background-color: var(--app-primary-hover);
+  opacity: 1;
+}
+/* Destructive confirmations keep a red action even though they reuse the primary button. */
+.shell:global(.te-linen)[data-theme] :global(.te-operation-primary):global(.te-operation-danger) {
+  background-color: var(--app-danger);
+  color: var(--app-on-danger);
+}
+.shell:global(.te-linen)[data-theme] :global(.te-operation-primary):global(.te-operation-danger):not([aria-disabled="true"]):not(:disabled):hover {
+  background-color: var(--app-danger-hover);
+}
+.shell :global(.te-operation-button):is(:disabled, [aria-disabled="true"]) {
+  cursor: not-allowed;
+}
+/* A disabled primary action reads as unavailable instead of a washed-out accent. */
+.shell:global(.te-linen)[data-theme] :global(.te-operation-primary):is(:disabled, [aria-disabled="true"]) {
+  background-color: var(--app-subtle);
+  color: var(--app-muted);
+  box-shadow: inset 0 0 0 1px var(--app-line);
+  opacity: 1;
+}
+
+.main :global(.te-stitched) {
+  border-radius: 1rem;
+}
+.main :global(.te-stitched)::before {
+  display: none;
+}
+.main thead {
+  background-color: var(--app-subtle);
 }
 
 .header {
@@ -63,6 +196,17 @@
 
 .controls [role="group"] > button {
   min-height: 2.625rem;
+  color: var(--app-text);
+}
+
+.controls [role="group"] > button[aria-pressed="true"] {
+  background: var(--app-primary);
+  color: var(--app-on-primary);
+}
+
+.controls [role="group"] > button:focus-visible {
+  outline-offset: -4px;
+  outline-color: currentColor;
 }
 
 .account {
@@ -162,6 +306,17 @@
 .main {
   min-width: 0;
   padding: clamp(.875rem, 2.1vw, 2rem);
+}
+
+.main :global(.font-mono) {
+  overflow-wrap: anywhere;
+}
+
+/* Anchor the notification popover to the shell on narrow layouts. */
+@media (width < 48rem) {
+  .header { position: relative; }
+  .controls > details { position: static; }
+  .controls > details > div { inset-inline: .875rem; width: auto; }
 }
 
 .drawer {

@@ -284,6 +284,8 @@
     "open": "Open inspections",
     "recent": "Recent inspections",
     "none": "None yet.",
+    "listLoading": "Loading inspections…",
+    "listError": "Could not load the inspection list: {detail}",
     "continue": "Continue",
     "view": "View",
     "readOnly": "You can view inspections. Running one needs the Inspector or QC Supervisor role.",
