@@ -80,6 +80,11 @@
     "realModelBanner": "REAL AI: ThreadEye's trained detector · the camera video comes from the simulator"
   },
   "nav": {
+    "navigation": "Application navigation",
+    "collapse": "Collapse navigation",
+    "expand": "Expand navigation",
+    "open": "Open navigation",
+    "close": "Close navigation",
     "dashboard": "Dashboard",
     "lots": "Deliveries & rolls",
     "inspect": "Inspect a roll",

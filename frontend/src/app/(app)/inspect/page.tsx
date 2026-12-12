@@ -9,6 +9,12 @@ import { Button, Field, inputClass } from "@/components/form";
 import { ApiError, api, hasPerm, idempotencyKey, type InspectionListItem } from "@/lib/api/client";
 import { errorDetail, useInspections, useLotRolls, useLots, useMachines, useMe } from "@/lib/api/hooks";
 import { useBi } from "@/components/screenKit";
+import styles from "./inspect.module.css";
+
+const verdictTones = { ACCEPT: "positive", ACCEPT_WITH_CLAIM: "caution", REJECT: "negative" } as const;
+const cuttingTones = { draft: "caution", approved: "positive", acknowledged: "positive",
+  not_ready: "neutral", not_issued: "neutral" } as const;
+const receiptTones = { ...cuttingTones, draft: "neutral", approved: "caution" } as const;
 
 function InspectionList({ items, title, canRun, abortingId, disabled, onAbort, recent = false }: {
   items: InspectionListItem[]; title: string; canRun: boolean; abortingId: string | null;
@@ -28,23 +34,26 @@ function InspectionList({ items, title, canRun, abortingId, disabled, onAbort, r
             return (
               <li key={i.id} className={`flex flex-wrap justify-between text-sm ${recent ? "items-start gap-x-4 gap-y-3 px-5 py-4 odd:bg-(--te-header) hover:bg-(--te-head)" : "items-center gap-2 px-4 py-2"}`}>
                 <div className={recent ? "min-w-0 flex-1 space-y-2" : "min-w-0 space-y-1"}>
-                <div>
+                <div className={recent ? styles.identity : undefined}>
                   <span className="font-mono font-semibold">{i.roll_code}</span> · {t(`istatus.${i.status}`)}
                   {i.system_verdict && ` · ${bi("System: ", "সিস্টেম: ")}${t(`verdicts.${i.system_verdict}`)}`}
                   {i.inspector && <span className="text-slate-500"> · {i.inspector}</span>}
                   {live && i.model_outdated && <span className="text-amber-700"> · {t("inspect.oldModel")}</span>}
                 </div>
                 {i.status === "completed" && <div className={`flex flex-wrap gap-2 text-xs ${recent ? "pt-1" : ""}`} data-testid={`inspection-progress-${i.id}`}>
-                  <span className="rounded border border-slate-400/40 px-2 py-1">
+                  <span className={recent ? styles.capsule : "rounded border border-slate-400/40 px-2 py-1"}
+                    data-tone={recent ? (i.final_verdict ? verdictTones[i.final_verdict] : "caution") : undefined}>
                     {bi("QC decision: ", "QC সিদ্ধান্ত: ")}{i.final_verdict ? t(`verdicts.${i.final_verdict}`) : bi("Pending", "অপেক্ষমাণ")}
                   </span>
-                  <span className="rounded border border-slate-400/40 px-2 py-1">
+                  <span className={recent ? styles.capsule : "rounded border border-slate-400/40 px-2 py-1"}
+                    data-tone={recent ? cuttingTones[i.cutting_status] : undefined}>
                     {bi("Cutting instructions: ", "কাটিং নির্দেশনা: ")}{i.cutting_status === "approved" || i.cutting_status === "acknowledged" ?
                       bi("Approved", "অনুমোদিত") : i.cutting_status === "not_ready" ? bi("Inspection not finalized", "পরিদর্শন চূড়ান্ত হয়নি") :
                       i.cutting_status === "draft" ? bi("Draft, awaiting approval", "খসড়া, অনুমোদন হয়নি") :
                       bi("Not issued", "দেওয়া হয়নি")}
                   </span>
-                  <span className="rounded border border-slate-400/40 px-2 py-1">
+                  <span className={recent ? styles.capsule : "rounded border border-slate-400/40 px-2 py-1"}
+                    data-tone={recent ? receiptTones[i.cutting_status] : undefined}>
                     {bi("Cutting master receipt: ", "কাটিং মাস্টারের গ্রহণ: ")}{i.cutting_status === "acknowledged" ?
                       bi("Acknowledged", "নিশ্চিত করেছেন") : i.cutting_status === "approved" ? bi("Awaiting receipt", "অপেক্ষমাণ") :
                       bi("Instructions not yet approved", "নির্দেশনা এখনও অনুমোদিত নয়")}

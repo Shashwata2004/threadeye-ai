@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { useRouter, useServerInsertedHTML } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 import { ModeBanner } from "@/components/badges";
+import { BrandLink } from "@/components/BrandLink";
 import { ThreadEyeMark } from "@/components/FabricArt";
 import { LanguageToggle, setLocaleCookie } from "@/components/LanguageToggle";
 import { LoginRobot } from "@/components/LoginRobot";
@@ -84,10 +85,13 @@ export default function LoginPage() {
   return (
     <div id={loginRootId} className={`te-linen relative min-h-screen overflow-hidden ${styles.page}`} data-theme={theme}>
       <ModeBanner />
-      <div className="flex justify-end gap-2 p-4">
-        <ThemeToggle />
-        <LanguageToggle loggedIn={false} />
-      </div>
+      <header className={styles.header}>
+        <BrandLink name={t("app.name")} homeLabel={t("home.start")} />
+        <div className="ml-auto flex gap-2">
+          <ThemeToggle />
+          <LanguageToggle loggedIn={false} />
+        </div>
+      </header>
       <main className="relative z-[1] mx-auto mt-8 w-full max-w-sm px-4 pb-8">
         <div className="flex items-center gap-2">
           <ThreadEyeMark className="h-9 w-9 shrink-0 text-(--te-ink)" />
