@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 import tempfile
+import unicodedata
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -176,19 +177,58 @@ class NewRoll:
     roll_code: str | None = None
 
 
-def next_roll_code(db: Session, lot: Lot | None = None) -> str:
-    n = db.scalar(select(ROLL_CODE_SEQ.next_value()))
-    if n is None:
-        raise RuntimeError("roll code sequence returned nothing")
-    serial = f"{int(n):06d}"
-    if lot is None:
-        return f"TE-{serial}"
+def _code_token(value: str, limit: int | None = None) -> str:
+    value = unicodedata.normalize("NFC", value).upper()
+    token = "".join(char if char.isalnum() or unicodedata.category(char).startswith("M") else "-" for char in value)
+    return re.sub(r"-+", "-", token).strip("-")[:limit].rstrip("-")
+
+
+def roll_code_template(db: Session, lot: Lot, serial: int | None = None) -> str:
+    if serial is None:
+        serial = db.scalar(select(ROLL_CODE_SEQ.next_value()))
+        if serial is None:
+            raise RuntimeError("roll code sequence returned nothing")
     supplier = db.get(Supplier, lot.supplier_id)
     assert supplier is not None
-    mill = re.sub(r"[^A-Z0-9]", "", supplier.name.upper())[:8] or "MILL"
-    challan = re.sub(r"[^A-Z0-9]+", "-", lot.challan_no.upper()).strip("-") or "LOT"
-    challan = challan[: 32 - len(mill) - len(serial) - 2].rstrip("-")
-    return f"{mill}-{challan}-{serial}"
+    name = re.sub(r"\([^)]*\)", " ", supplier.name)
+    words = _code_token(name).split("-")
+    mill = ("".join(word[0] for word in words) if len(words) > 1 else words[0])[:8] or "MILL"
+    return f"{mill}-{{roll_number}}-{lot.received_at:%Y%m%d}-{serial:06d}"
+
+
+def format_roll_code(template: str, mill_roll_no: str) -> str:
+    return template.replace("{roll_number}", _code_token(mill_roll_no, 64) or "ROLL")
+
+
+def backfill_roll_codes(db: Session) -> list[tuple[str, str]]:
+    """Assign readable codes to existing rolls while keeping their printed codes resolvable."""
+    rolls = list(db.execute(select(Roll, Lot).join(Lot).order_by(Roll.id).with_for_update(of=Roll)))
+    used_codes = {code for roll, _ in rolls for code in (roll.roll_code, roll.legacy_roll_code) if code is not None}
+    changes = []
+    for roll, lot in rolls:
+        if roll.legacy_roll_code is not None:
+            continue
+        old_code = roll.roll_code
+        suffix = re.search(r"-([0-9]{6,19})$", old_code)
+        serial = int(suffix[1]) if suffix else None
+        code = format_roll_code(roll_code_template(db, lot, serial), roll.mill_roll_no)
+        if code == old_code:
+            continue
+        while code in used_codes:
+            code = format_roll_code(roll_code_template(db, lot), roll.mill_roll_no)
+        roll.legacy_roll_code = old_code
+        roll.roll_code = code
+        used_codes.add(code)
+        audit.record(
+            db,
+            action="roll.recode",
+            entity_type="roll",
+            entity_id=str(roll.id),
+            before={"roll_code": old_code},
+            after={"roll_code": code, "legacy_roll_code": old_code},
+        )
+        changes.append((old_code, code))
+    return changes
 
 
 def add_rolls(db: Session, lot: Lot, rolls: Sequence[NewRoll], actor: User, *, ip: str | None = None) -> list[Roll]:
@@ -207,7 +247,7 @@ def add_rolls(db: Session, lot: Lot, rolls: Sequence[NewRoll], actor: User, *, i
         roll = Roll(
             id=r.id or uuid7(),
             lot_id=lot.id,
-            roll_code=r.roll_code or next_roll_code(db),
+            roll_code=r.roll_code or format_roll_code(roll_code_template(db, lot), number),
             mill_roll_no=number,
             dye_lot=r.dye_lot,
             declared_length_yd=r.declared_length_yd,
@@ -225,7 +265,7 @@ def add_rolls(db: Session, lot: Lot, rolls: Sequence[NewRoll], actor: User, *, i
         actor_role=actor.role,
         entity_type="lot",
         entity_id=str(lot.id),
-        after={"roll_codes": [r.roll_code for r in created]},
+        after={"roll_codes": [r.roll_code for r in created], "roll_ids": [str(r.id) for r in created]},
         ip=ip,
     )
     return created

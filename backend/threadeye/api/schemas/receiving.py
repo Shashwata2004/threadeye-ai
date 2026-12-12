@@ -109,6 +109,9 @@ class RollsBulkCreate(ApiModel):
 
 class RollVideoPreview(ApiModel):
     upload_id: uuid.UUID
+    roll_code_template: str = Field(
+        description="Reserved code with a {roll_number} placeholder for the store-entered number."
+    )
     seconds: float
     width_px: int
     height_px: int

@@ -16,9 +16,9 @@ from sqlalchemy import select
 
 from tests.conftest import MICRO_ROLL, login
 from tests.integration.test_live_inspection import _lot_with_roll, _run_to_end, _start
-from threadeye.db.models import DefectRow, Inspection, InspectionFrame, Lot, Setting, User
+from threadeye.db.models import DefectRow, Inspection, InspectionFrame, Lot, Roll, Setting, User
 from threadeye.db.session import get_sessionmaker
-from threadeye.services import datasets, demo_archive, operations
+from threadeye.services import datasets, demo_archive, operations, receiving
 
 pytestmark = pytest.mark.integration
 
@@ -128,6 +128,46 @@ def finalized(client: TestClient, roll_code: str | None = None) -> str:
     return str(id_)
 
 
+def test_workflow_feed_routes_receiving_and_inspection_events_to_the_right_roles(client: TestClient) -> None:
+    feed = "/api/v1/workflow-notifications"
+    assert client.get(feed).status_code == 401
+    code = _lot_with_roll(client)
+    assert client.get(feed).status_code == 403  # Store In-charge publishes the events.
+
+    for role in ("inspector", "supervisor"):
+        login(client, role)
+        response = client.get(feed)
+        assert response.status_code == 200, response.text
+        batch, challan = response.json()
+        assert [batch["event"], challan["event"]] == ["rolls.create", "lot.create"]
+        assert batch["lot_id"] == challan["lot_id"]
+        assert batch["roll_codes"] == [code]
+        assert batch["roll_count"] == 1
+
+    inspection = _start(client, code)
+    inspection_id = inspection["id"]
+    complete = f"/api/v1/inspections/{inspection_id}/complete"
+    assert client.post(complete).status_code == 409
+    _run_to_end(client, inspection_id)
+    assert client.post(complete).status_code == 200
+    assert client.post(complete).status_code == 409
+    assert len(client.get(feed).json()) == 2
+
+    login(client, "supervisor")
+    finished, *_ = client.get(feed).json()
+    assert (finished["event"], finished["inspection_id"], finished["roll_codes"]) == (
+        "inspection.complete",
+        inspection_id,
+        [code],
+    )
+    assert finished["inspection_finalized"] is False
+    assert client.post(f"/api/v1/inspections/{inspection_id}/defects/confirm-pending", json={}).status_code == 200
+    assert client.post(f"/api/v1/inspections/{inspection_id}/finalize").status_code == 200
+    final = client.get(feed).json()
+    assert len(final) == 3
+    assert final[0] == {**finished, "inspection_finalized": True}
+
+
 def test_dashboard_filters_by_dhaka_day_mill_and_challan(client: TestClient) -> None:
     current = finalized(client)
     earlier = finalized(client, _lot_with_roll(client, profile="Default 4-point"))
@@ -184,11 +224,22 @@ def test_delivery_decision_appears_for_merchandisers(client: TestClient) -> None
         f"/api/v1/lots/{roll['lot_id']}/decision", json={"decision": "REJECT", "reason": "Reviewed the delivery"}
     )
     assert decision.status_code == 200, decision.text
+    with get_sessionmaker().begin() as db:
+        inspection = db.get(Inspection, uuid.UUID(id_))
+        assert inspection is not None
+        stored_roll = db.get(Roll, inspection.roll_id)
+        assert stored_roll is not None
+        stored_roll.legacy_roll_code = "TE-000001"
     login(client, "merchandiser")
     feed = client.get("/api/v1/delivery-notifications")
     assert feed.status_code == 200, feed.text
     (entry,) = feed.json()
     assert (entry["lot_id"], entry["challan"], entry["decision"]) == (roll["lot_id"], roll["challan_no"], "REJECT")
+    assert entry["roll_codes"] == [roll["roll_code"]]
+    assert entry["roll_count"] == 1
+    login(client, "admin")
+    assert client.get("/api/v1/delivery-notifications").json() == [entry]
+    assert client.get("/api/v1/cutting-notifications").status_code == 200
 
 
 def test_cutting_policy_defaults_persists_and_locks_without_changing_score(client: TestClient) -> None:
@@ -354,6 +405,13 @@ def test_whole_delivery_decision_controls_approved_cutting(client: TestClient, l
 
 def test_cutting_approval_acknowledgment_pdf_and_labels(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     id_ = finalized(client)
+    legacy_code = "TE-000001"
+    with get_sessionmaker().begin() as db:
+        inspection = db.get(Inspection, uuid.UUID(id_))
+        assert inspection is not None
+        stored_roll = db.get(Roll, inspection.roll_id)
+        assert stored_roll is not None
+        stored_roll.roll_code = legacy_code
     login(client, "supervisor")
     feed_url = "/api/v1/cutting-notifications"
     assert client.get(feed_url).json() == []
@@ -408,13 +466,21 @@ def test_cutting_approval_acknowledgment_pdf_and_labels(client: TestClient, monk
     assert client.get(feed_url).status_code == 403
     assert client.post(f"/api/v1/inspections/{id_}/cutting/acknowledge").json()["status"] == "acknowledged"
     assert client.post(f"/api/v1/inspections/{id_}/cutting/acknowledge").status_code == 200
+    with get_sessionmaker().begin() as db:
+        (change,) = receiving.backfill_roll_codes(db)
+        old_code, new_code = change
+        assert old_code == legacy_code
+        assert new_code.endswith("-R01-20261005-000001")
+        assert receiving.backfill_roll_codes(db) == []
+    (work,) = client.get("/api/v1/cutting").json()
+    assert (work["roll_code"], work["status"]) == (new_code, "acknowledged")
     login(client, "supervisor")
     feed = client.get(feed_url)
     assert feed.status_code == 200, feed.text
     (receipt,) = feed.json()
     assert receipt["inspection_id"] == id_
     assert receipt["challan"] == roll["challan_no"]
-    assert receipt["roll_code"] == roll["roll_code"]
+    assert receipt["roll_code"] == new_code
     assert receipt["acknowledged_by"]
     login(client, "cutting")
     pdf = client.get(f"/api/v1/inspections/{id_}/cutting.pdf?lang=bn")

@@ -63,9 +63,3 @@
     );
   }
 }
-
-.factoryIllustration {
-  width: min(100%, 50rem);
-  aspect-ratio: 1200 / 800;
-  margin-inline: auto;
-}

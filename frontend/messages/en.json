@@ -1,4 +1,10 @@
 {
+  "notifications": {
+    "workflow": "Workflow updates",
+    "challanRegistered": "The Store Manager registered a new challan.",
+    "rollsRegistered": "{count, plural, one {The Store Manager registered # roll.} other {The Store Manager registered # rolls.}}",
+    "inspectionCompleted": "The Inspector finished this roll’s inspection."
+  },
   "app": {
     "name": "ThreadEye AI",
     "tagline": "Smart assistant for fabric inspection",
@@ -370,7 +376,8 @@
     "backToLive": "Open the live screen",
     "needSup": "Supervisor decision needed",
     "decision": "Supervisor decision",
-    "decide": "Record decision",
+    "decide": "Record roll decision",
+    "pendingDecision": "Awaiting supervisor decision",
     "reason": "Reason (required)",
     "decidedBy": "{decision} by {by}: {reason}",
     "override": "This overrides the system verdict and is recorded in the change ledger.",
@@ -456,6 +463,7 @@
   "lotVerdict": {
     "finalDecisionHint": "The QC Supervisor or Admin records one final decision for the entire challan.",
     "waitRollDecisions": "Record a Supervisor decision for every roll before accepting this challan.",
+    "acceptedWithPendingRolls": "Some rolls in this accepted challan still need a supervisor decision.",
     "saveFailed": "Could not save the decision. Try again.",
     "title": "Lot verdict",
     "summary": "{inspected} of {total} rolls inspected (the sample needs {required}) · {failed} failed ({pct}%)",

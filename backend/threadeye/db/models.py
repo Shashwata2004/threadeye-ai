@@ -32,7 +32,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from threadeye.core.ids import uuid7
+from threadeye.core.ids import ROLL_CODE_MAX_LENGTH, uuid7
 from threadeye.db.base import Base
 from threadeye.security.rbac import Role
 
@@ -226,7 +226,8 @@ class Roll(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
     lot_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("lots.id"), index=True)
-    roll_code: Mapped[str] = mapped_column(String(32), unique=True)
+    roll_code: Mapped[str] = mapped_column(String(ROLL_CODE_MAX_LENGTH), unique=True)
+    legacy_roll_code: Mapped[str | None] = mapped_column(String(ROLL_CODE_MAX_LENGTH), unique=True)
     mill_roll_no: Mapped[str] = mapped_column(String(64))
     dye_lot: Mapped[str | None] = mapped_column(String(64))
     declared_length_yd: Mapped[float] = mapped_column(Float)

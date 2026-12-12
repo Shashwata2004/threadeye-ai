@@ -8,11 +8,12 @@ from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from threadeye.api.deps import client_ip, require
@@ -45,6 +46,7 @@ from threadeye.api.schemas.receiving import (
     SupplierIn,
     SupplierOut,
 )
+from threadeye.core.ids import ROLL_CODE_MAX_LENGTH
 from threadeye.db import audit
 from threadeye.db.models import Buyer, Inspection, Lot, Machine, Roll, RuleProfileRow, Setting, Supplier, User
 from threadeye.db.session import get_db
@@ -131,10 +133,11 @@ def _labels(db: Session, rolls: Sequence[Roll]) -> list[LabelData]:
 
 
 def _pdf(content: bytes, filename: str) -> Response:
+    encoded_filename = quote(filename, safe="")
     return Response(
         content,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="{filename}"', "Cache-Control": "no-store"},
+        headers={"Content-Disposition": f"inline; filename*=UTF-8''{encoded_filename}", "Cache-Control": "no-store"},
     )
 
 
@@ -155,7 +158,7 @@ def registration_suggestions(db: Session = Depends(get_db)) -> RegistrationSugge
     ).all()
     rolls = db.execute(
         select(Roll.mill_roll_no, Roll.dye_lot, Roll.declared_length_yd, Roll.declared_width_in)
-        .order_by(Roll.roll_code.desc())
+        .order_by(Roll.created_at.desc(), Roll.id.desc())
         .limit(1000)
     ).all()
     return RegistrationSuggestions(
@@ -415,6 +418,9 @@ def _video_stage(actor_id: uuid.UUID, lot_id: uuid.UUID) -> Path:
     return datasets.upload_root() / ".staging" / actor_id.hex / lot_id.hex
 
 
+ROLL_CODE_TEMPLATE_FILE = "roll-code-template.txt"
+
+
 def _require_local_upload(lot: Lot) -> None:
     if get_settings().is_serverless:
         raise HTTPException(409, "Upload roll videos on the local ThreadEye app.")
@@ -460,6 +466,8 @@ async def upload_roll_video(
             svc.check_roll_capacity(db, lot, 1)
         except svc.ReceivingError as exc:
             raise _fail(exc) from exc
+        template = svc.roll_code_template(db, lot)
+        (folder / ROLL_CODE_TEMPLATE_FILE).write_text(template, encoding="utf-8")
         folder.rename(target)
     calibrated = info.calibrated_source
     simulated = (
@@ -469,6 +477,7 @@ async def upload_roll_video(
     )
     return RollVideoPreview(
         upload_id=upload_id,
+        roll_code_template=template,
         seconds=info.seconds,
         width_px=info.width_px,
         height_px=info.height_px,
@@ -514,6 +523,11 @@ def _register_roll_videos(
         details = []
         for item, stage in pending:
             dataset_id = datasets.upload_dataset_id(item.upload_id)
+            template_file = stage / ROLL_CODE_TEMPLATE_FILE
+            if template_file.is_file():
+                template = template_file.read_text(encoding="utf-8")
+            else:
+                template = svc.roll_code_template(db, lot)
             info = roll_uploads.probe(stage / "roll_video.mp4")
             roll_uploads.write_track(stage, info, item.declared_length_yd, item.declared_width_in, item.simulated)
             if get_settings().is_cloud:
@@ -532,7 +546,7 @@ def _register_roll_videos(
                     item.declared_width_in,
                     None,
                     id=item.upload_id,
-                    roll_code=svc.next_roll_code(db, lot),
+                    roll_code=svc.format_roll_code(template, item.mill_roll_no),
                 )
             )
         for roll in svc.add_rolls(db, lot, details, actor, ip=ip):
@@ -617,7 +631,7 @@ def lot_labels_pdf(
 def list_rolls(
     lot_id: uuid.UUID | None = None,
     status_filter: str | None = None,
-    code: Annotated[str | None, Query(max_length=32)] = None,
+    code: Annotated[str | None, Query(max_length=ROLL_CODE_MAX_LENGTH)] = None,
     db: Session = Depends(get_db),
 ) -> list[RollListItem]:
     decision = (
@@ -630,7 +644,13 @@ def list_rolls(
     q = select(Roll, decision).order_by(Roll.roll_code)
     q = q.where(Roll.lot_id == lot_id) if lot_id else q.limit(1000)
     if code:
-        q = q.where(Roll.roll_code.startswith(code.strip().upper(), autoescape=True))
+        prefix = code.strip().upper()
+        q = q.where(
+            or_(
+                Roll.roll_code.startswith(prefix, autoescape=True),
+                Roll.legacy_roll_code.startswith(prefix, autoescape=True),
+            )
+        )
     if status_filter:
         q = q.where(Roll.status == status_filter)
     return [
@@ -641,7 +661,8 @@ def list_rolls(
 
 @router.get("/rolls/by-code/{roll_code}", response_model=RollOut, dependencies=[Depends(require(Perm.ROLLS_READ))])
 def roll_by_code(roll_code: str, db: Session = Depends(get_db)) -> Roll:
-    roll = db.scalar(select(Roll).where(Roll.roll_code == roll_code.strip().upper()))
+    code = roll_code.strip().upper()
+    roll = db.scalar(select(Roll).where(or_(Roll.roll_code == code, Roll.legacy_roll_code == code)))
     if roll is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no roll with this code")
     return roll

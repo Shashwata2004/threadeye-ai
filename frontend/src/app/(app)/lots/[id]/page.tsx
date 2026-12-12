@@ -114,6 +114,9 @@ function LotVerdictCard({ lotId, verdict: v, canDecide, canClaim }: {
           <p className="text-sm text-(--te-ink-soft)">{v.status === "PENDING_SAMPLE" ? t("waitSample") : t("noDecision")}</p>
         )}
         {canRecord && !allDecided && <p className="text-sm text-(--te-ink-soft)">{t("waitRollDecisions")}</p>}
+        {d && isAcceptance(d.decision) && !allDecided && (
+          <p className="text-sm text-(--te-ink-soft)">{t("acceptedWithPendingRolls")}</p>
+        )}
         {canRecord && v.status !== "PENDING_SAMPLE" && (
           <div className="mt-2 flex flex-wrap items-end gap-2">
             <select
@@ -165,6 +168,7 @@ export default function LotDetailPage() {
   // Latest inspection per roll (the list is newest first).
   const latest = new Map<string, NonNullable<typeof inspections>[number]>();
   for (const i of inspections ?? []) if (!latest.has(i.roll_id)) latest.set(i.roll_id, i);
+  const finalizedRolls = new Map(verdict?.rolls.map((roll) => [roll.roll_id, roll]));
 
   const refresh = () =>
     Promise.all(
@@ -183,6 +187,7 @@ export default function LotDetailPage() {
 
   const canWriteRolls = hasPerm(me, "rolls.write");
   const canPrint = hasPerm(me, "labels.print");
+  const canDecide = hasPerm(me, "verdict.decide");
 
   return (
     <div className="space-y-5">
@@ -210,7 +215,7 @@ export default function LotDetailPage() {
         )}
       </div>
 
-      <LotVerdictCard lotId={lot.id} verdict={verdict} canDecide={hasPerm(me, "verdict.decide")} canClaim={hasPerm(me, "claims.write")} />
+      <LotVerdictCard lotId={lot.id} verdict={verdict} canDecide={canDecide} canClaim={hasPerm(me, "claims.write")} />
 
       {sampling && (
         <section className="rounded-lg border border-teal-200 bg-teal-50 p-4" data-testid="sampling">
@@ -234,7 +239,6 @@ export default function LotDetailPage() {
             <thead className="bg-slate-100 text-left text-slate-700">
               <tr>
                 <th className="px-3 py-2">{t("lots.rollCode")}</th>
-                <th className="px-3 py-2">{t("lots.millRollNo")}</th>
                 <th className="px-3 py-2">{t("lots.lengthYd")}</th>
                 <th className="px-3 py-2">{t("lots.widthIn")}</th>
                 <th className="px-3 py-2">{t("lots.dyeLot")}</th>
@@ -249,8 +253,7 @@ export default function LotDetailPage() {
               {rolls.map((r) => (
                 <Fragment key={r.id}>
                   <tr className="border-t border-slate-100">
-                    <td className="px-3 py-2 font-mono font-semibold">{r.roll_code}</td>
-                    <td className="px-3 py-2">{r.mill_roll_no}</td>
+                    <td className="break-all px-3 py-2 font-mono font-semibold">{r.roll_code}</td>
                     <td className="px-3 py-2 font-mono">{r.declared_length_yd}</td>
                     <td className="px-3 py-2 font-mono">{r.declared_width_in}</td>
                     <td className="px-3 py-2">{r.dye_lot ?? t("common.dash")}</td>
@@ -284,14 +287,30 @@ export default function LotDetailPage() {
                       })()}
                     </td>
                     <td className="px-3 py-2">
-                      {r.supervisor_decision ? t(`verdicts.${r.supervisor_decision}`) : t("common.dash")}
+                      {(() => {
+                        const finalized = finalizedRolls.get(r.id);
+                        const decision = finalized ? finalized.final_verdict : r.supervisor_decision;
+                        if (decision) return t(`verdicts.${decision}`);
+                        if (!finalized?.inspection_id) return t("common.dash");
+                        return (
+                          <>
+                            <span>{t("verdict.pendingDecision")}</span>
+                            {canDecide && (
+                              <Link href={`/inspections/${finalized.inspection_id}#roll-decision`}
+                                className="block text-brand-blue hover:underline">
+                                {t("verdict.decide")}
+                              </Link>
+                            )}
+                          </>
+                        );
+                      })()}
                     </td>
                     {canWriteRolls && <td className="px-3 py-2">
                       <Button variant="secondary" onClick={() => setEditing(r.id)}>{t("lots.editRoll")}</Button>
                     </td>}
                   </tr>
                   {canWriteRolls && editing === r.id && <tr className="border-t border-slate-100 bg-slate-50">
-                    <td colSpan={10} className="px-3 py-3">
+                    <td colSpan={9} className="px-3 py-3">
                       <EditRollForm roll={r} onSaved={refresh} onCancel={() => setEditing(null)} />
                     </td>
                   </tr>}
@@ -305,6 +324,7 @@ export default function LotDetailPage() {
       {canWriteRolls && <RollFieldSuggestions />}
       {canWriteRolls && !isAcceptance(verdict?.decision?.decision ?? "") && (
         <RollRegistration lotId={lot.id} declared={lot.declared_rolls} registered={lot.rolls_registered}
+          registeredNumbers={rolls?.map(roll => roll.mill_roll_no) ?? []}
           allowVideos={process.env.NEXT_PUBLIC_ROLL_VIDEO_UPLOADS !== "false"} onSaved={refresh} />
       )}
     </div>

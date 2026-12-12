@@ -23,6 +23,7 @@ class Perm(StrEnum):
     LOTS_DELETE = "lots.delete"
     ROLLS_READ = "rolls.read"
     ROLLS_WRITE = "rolls.write"
+    WORKFLOW_NOTIFICATIONS_READ = "workflow.notifications.read"
     LABELS_PRINT = "labels.print"
     MASTER_DATA_READ = "master_data.read"
     MASTER_DATA_WRITE = "master_data.write"
@@ -63,7 +64,15 @@ _READ_COMMON = {P.LOTS_READ, P.ROLLS_READ, P.MASTER_DATA_READ, P.INSPECTIONS_REA
 
 ROLE_PERMS: Mapping[Role, frozenset[Perm]] = {
     Role.INSPECTOR: frozenset(
-        _READ_COMMON | {P.INSPECTIONS_RUN, P.DEFECTS_CONFIRM, P.DASHBOARD_OWN_SHIFT, P.REPORTS_READ, P.PROFILES_READ}
+        _READ_COMMON
+        | {
+            P.INSPECTIONS_RUN,
+            P.DEFECTS_CONFIRM,
+            P.DASHBOARD_OWN_SHIFT,
+            P.REPORTS_READ,
+            P.PROFILES_READ,
+            P.WORKFLOW_NOTIFICATIONS_READ,
+        }
     ),
     Role.QC_SUPERVISOR: frozenset(
         _READ_COMMON
@@ -71,6 +80,7 @@ ROLE_PERMS: Mapping[Role, frozenset[Perm]] = {
             P.INSPECTIONS_RUN,
             P.DEFECTS_CONFIRM,
             P.VERDICT_DECIDE,
+            P.WORKFLOW_NOTIFICATIONS_READ,
             P.REPORTS_READ,
             P.REPORTS_GENERATE,
             P.CLAIMS_READ,

@@ -41,6 +41,24 @@ function rollBody(draft: Draft) {
   };
 }
 
+function previewRollCode(template: string, millRollNo: string) {
+  const token = millRollNo.normalize("NFC").toUpperCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
+  const rollNumber = Array.from(token).slice(0, 64).join("").replace(/-$/, "");
+  return template.replace("{roll_number}", () => rollNumber || (millRollNo.trim() ? "ROLL" : ""));
+}
+
+function suggestedRollNumber(video: VideoPreview, used: Set<string>, fallback: number) {
+  const filename = video.filename.replace(/\.mp4$/i, "").trim();
+  const fromFilename = filename.match(/^([a-z]{0,8}\d+)(?=[\s._-]|$)/i)?.[1];
+  if (video.mill_roll_no?.trim()) return video.mill_roll_no.trim();
+  if (fromFilename && !used.has(fromFilename.toUpperCase())) return fromFilename;
+  let number: string;
+  do { number = `R${String(fallback++).padStart(2, "0")}`; }
+  while (used.has(number));
+  return number;
+}
+
 export function RollFieldSuggestions() {
   const { data } = useRegistrationSuggestions();
   return FIELDS.map(({ name }) => (
@@ -50,17 +68,21 @@ export function RollFieldSuggestions() {
   ));
 }
 
-function RollInput({ field, draft, change, validate, compact = false, readOnly, onPaste }: {
+function RollInput({ field, draft, change, validate, compact = false, readOnly, onPaste, template }: {
   field: RollField; draft: Draft; change: (value: string) => void; validate: boolean;
   compact?: boolean; readOnly?: boolean; onPaste?: (event: ClipboardEvent<HTMLInputElement>) => void;
+  template?: string;
 }) {
   const t = useTranslations("lots");
   const id = useId();
   const invalid = validate && invalidField(draft, field);
   const max = "max" in field ? field.max : undefined;
+  const [editingCode, setEditingCode] = useState<string | null>(null);
+  const [prefix, suffix] = template?.split("{roll_number}") ?? ["", ""];
+  const value = template ? editingCode ?? previewRollCode(template, draft[field.name]) : draft[field.name];
   return (
     <div>
-      <label htmlFor={id} className={compact ? "sr-only" : "text-sm text-slate-700"}>{t(field.label)}</label>
+      <label htmlFor={id} className={compact ? "sr-only" : "text-sm text-slate-700"}>{t(template ? "rollCode" : field.label)}</label>
       <input
         id={id}
         type={max ? "number" : "text"}
@@ -68,14 +90,28 @@ function RollInput({ field, draft, change, validate, compact = false, readOnly, 
         readOnly={readOnly}
         step={max ? "any" : undefined}
         max={max}
-        maxLength={max ? undefined : 64}
+        maxLength={max ? undefined : prefix.length + suffix.length + 64}
         list={`roll-suggestions-${field.name}`}
-        value={draft[field.name]}
-        onChange={(e) => change(e.target.value)}
-        onPaste={onPaste}
+        value={value}
+        onBlur={template ? () => setEditingCode(null) : undefined}
+        onChange={(event) => {
+          const next = event.target.value;
+          if (!template) {
+            change(next);
+            return;
+          }
+          setEditingCode(next);
+          const start = next.startsWith(prefix) ? prefix.length : 0;
+          const end = next.endsWith(suffix) ? next.length - suffix.length : undefined;
+          change(next.slice(start, end).slice(0, 64));
+        }}
+        onPaste={onPaste && ((event) => {
+          onPaste(event);
+          if (event.defaultPrevented) setEditingCode(null);
+        })}
         aria-invalid={invalid || undefined}
         aria-describedby={invalid ? `${id}-error` : undefined}
-        className={`${inputClass} ${invalid ? "border-red-600" : ""}`}
+        className={`${inputClass} ${template ? "font-mono" : ""} ${invalid ? "border-red-600" : ""}`}
       />
       {invalid && <p id={`${id}-error`} className="mt-1 text-xs text-red-700">
         {max ? t("rollDimensionRequired", { max }) : t("rollNumberRequired")}
@@ -93,8 +129,9 @@ async function uploadVideo(lotId: string, file: File): Promise<VideoPreview> {
   return { ...preview, filename: file.name };
 }
 
-export function RollRegistration({ lotId, declared, registered, allowVideos, onSaved }: {
-  lotId: string; declared: number; registered: number; allowVideos: boolean; onSaved: () => Promise<unknown>;
+export function RollRegistration({ lotId, declared, registered, registeredNumbers, allowVideos, onSaved }: {
+  lotId: string; declared: number; registered: number; registeredNumbers: string[];
+  allowVideos: boolean; onSaved: () => Promise<unknown>;
 }) {
   const t = useTranslations("lots");
   const bi = useBi();
@@ -130,13 +167,16 @@ export function RollRegistration({ lotId, declared, registered, allowVideos, onS
     setBusy(true);
     try {
       const uploaded: DraftRow[] = [];
+      const used = new Set(registeredNumbers.map(number => number.toUpperCase()));
       for (const file of files) {
         setProgress(uploaded.length + 1);
         const video = await uploadVideo(lotId, file);
+        const rollNumber = suggestedRollNumber(video, used, registered + uploaded.length + 1);
+        used.add(rollNumber.toUpperCase());
         uploaded.push({
           id: video.upload_id, video,
           draft: {
-            mill_roll_no: video.mill_roll_no ?? "",
+            mill_roll_no: rollNumber,
             declared_length_yd: video.declared_length_yd?.toString() ?? "",
             declared_width_in: video.declared_width_in?.toString() ?? "",
             dye_lot: video.dye_lot ?? "",
@@ -270,7 +310,11 @@ export function RollRegistration({ lotId, declared, registered, allowVideos, onS
               <thead className="text-left text-slate-600">
                 <tr>
                   {withVideos && <th scope="col" className="pr-3">{t("video")}</th>}
-                  {FIELDS.map((field) => <th key={field.name} scope="col" className="pr-2">{t(field.label)}</th>)}
+                  {FIELDS.map((field) => (
+                    <th key={field.name} scope="col" className="pr-2">
+                      {t(withVideos && field.name === "mill_roll_no" ? "rollCode" : field.label)}
+                    </th>
+                  ))}
                   {!withVideos && <th scope="col" className="sr-only">{t("actions")}</th>}
                 </tr>
               </thead>
@@ -291,11 +335,12 @@ export function RollRegistration({ lotId, declared, registered, allowVideos, onS
                       </label>
                     </td>}
                     {FIELDS.map((field) => (
-                      <td key={field.name} className="min-w-28 pr-2">
+                      <td key={field.name} className={row.video && field.name === "mill_roll_no" ? "min-w-64 pr-2" : "min-w-28 pr-2"}>
                         <RollInput
                           field={field}
                           draft={row.draft}
                           compact
+                          template={field.name === "mill_roll_no" ? row.video?.roll_code_template : undefined}
                           readOnly={calibrated(row.video) && "max" in field}
                           validate={submitted && (withVideos || hasDetails(row) || activeRows.length === 1)}
                           change={(value) => setActiveRows((current) => current.map((entry) => entry.id === row.id

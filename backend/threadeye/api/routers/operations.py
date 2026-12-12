@@ -5,14 +5,14 @@ import io
 import json
 import uuid
 import zipfile
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import Response
-from sqlalchemy import String, cast, func, select, true
+from sqlalchemy import String, cast, func, or_, select, true
 from sqlalchemy.orm import Session
 
 from threadeye.api.deps import require
@@ -30,6 +30,7 @@ from threadeye.api.schemas.operations import (
     ProviderIn,
     RunOut,
     ScheduleIn,
+    WorkflowNotificationOut,
 )
 from threadeye.core.cutting import CutDefect, cutting_sheet
 from threadeye.core.scoring.four_point import RollGeometry, ScorableDefect, score_roll
@@ -55,7 +56,7 @@ from threadeye.db.models import (
 )
 from threadeye.db.session import get_db
 from threadeye.reports.pdf import ThreadEyePDF
-from threadeye.security.rbac import Perm, has_perm
+from threadeye.security.rbac import Perm, Role, has_perm
 from threadeye.services import datasets, demo_archive, live, operations, roll_image, storage
 from threadeye.services.provider_config import provider_key
 from threadeye.settings import get_settings
@@ -234,6 +235,96 @@ def benchmark_history(
     )
 
 
+@router.get("/workflow-notifications", response_model=list[WorkflowNotificationOut])
+def workflow_notifications(
+    actor: User = Depends(require(Perm.WORKFLOW_NOTIFICATIONS_READ)),
+    db: Session = Depends(get_db),
+) -> list[WorkflowNotificationOut]:
+    receiving = db.execute(
+        select(AuditLog.id, AuditLog.action, AuditLog.after, Lot.id, Lot.challan_no, AuditLog.at)
+        .select_from(AuditLog)
+        .join(Lot, cast(Lot.id, String) == AuditLog.entity_id)
+        .where(
+            AuditLog.actor_role == Role.STORE_INCHARGE,
+            AuditLog.entity_type == "lot",
+            AuditLog.action.in_(["lot.create", "rolls.create"]),
+            Lot.status != "archived",
+        )
+        .order_by(AuditLog.id.desc())
+        .limit(30)
+    ).all()
+    ids = {uuid.UUID(roll_id) for row in receiving for roll_id in (row.after or {}).get("roll_ids", [])[:4]}
+    codes = {
+        code
+        for row in receiving
+        if not (row.after or {}).get("roll_ids")
+        for code in (row.after or {}).get("roll_codes", [])[:4]
+    }
+    by_id: dict[str, str] = {}
+    by_code: dict[str, str] = {}
+    if ids or codes:
+        for roll_id, code, legacy in db.execute(
+            select(Roll.id, Roll.roll_code, Roll.legacy_roll_code).where(
+                or_(Roll.id.in_(ids), Roll.roll_code.in_(codes), Roll.legacy_roll_code.in_(codes))
+            )
+        ):
+            by_id[str(roll_id)] = code
+            by_code[code] = code
+            if legacy:
+                by_code[legacy] = code
+
+    entries = []
+    for event_id, action, data, lot_id, challan, at in receiving:
+        payload = data or {}
+        identifiers = payload.get("roll_ids") or payload.get("roll_codes", [])
+        current_codes = by_id if payload.get("roll_ids") else by_code
+        entries.append(
+            WorkflowNotificationOut(
+                id=event_id,
+                event="rolls.create" if action == "rolls.create" else "lot.create",
+                lot_id=lot_id,
+                challan=challan,
+                at=at,
+                roll_count=len(identifiers),
+                roll_codes=[current_codes[key] for key in identifiers[:4] if key in current_codes],
+            )
+        )
+
+    if has_perm(actor.role, Perm.VERDICT_DECIDE):
+        completed = db.execute(
+            select(
+                AuditLog.id, Inspection.id, Inspection.finalized_at, Lot.id, Lot.challan_no, Roll.roll_code, AuditLog.at
+            )
+            .select_from(AuditLog)
+            .join(Inspection, cast(Inspection.id, String) == AuditLog.entity_id)
+            .join(Roll, Roll.id == Inspection.roll_id)
+            .join(Lot, Lot.id == Roll.lot_id)
+            .where(
+                AuditLog.action == "inspection.complete",
+                AuditLog.entity_type == "inspection",
+                AuditLog.actor_role == Role.INSPECTOR,
+                Lot.status != "archived",
+            )
+            .order_by(AuditLog.id.desc())
+            .limit(30)
+        )
+        entries.extend(
+            WorkflowNotificationOut(
+                id=event_id,
+                event="inspection.complete",
+                lot_id=lot_id,
+                challan=challan,
+                at=at,
+                inspection_id=inspection_id,
+                inspection_finalized=finalized_at is not None,
+                roll_codes=[code],
+                roll_count=1,
+            )
+            for event_id, inspection_id, finalized_at, lot_id, challan, code, at in completed
+        )
+    return sorted(entries, key=lambda item: item.id, reverse=True)[:30]
+
+
 @router.get("/delivery-notifications", response_model=list[DeliveryNotificationOut])
 def delivery_notifications(
     _: User = Depends(require(Perm.CLAIMS_WRITE)), db: Session = Depends(get_db)
@@ -252,9 +343,37 @@ def delivery_notifications(
         )
         .order_by(AuditLog.id.desc())
         .limit(30)
+    ).all()
+    ranked = (
+        select(
+            Roll.lot_id,
+            Roll.roll_code,
+            func.row_number().over(partition_by=Roll.lot_id, order_by=Roll.roll_code).label("position"),
+            func.count().over(partition_by=Roll.lot_id).label("roll_count"),
+        )
+        .where(Roll.lot_id.in_({row[1] for row in rows}))
+        .subquery()
     )
+    roll_codes: dict[uuid.UUID, list[str]] = defaultdict(list)
+    roll_counts: dict[uuid.UUID, int] = {}
+    for lot_id, code, count in db.execute(
+        select(ranked.c.lot_id, ranked.c.roll_code, ranked.c.roll_count)
+        .where(ranked.c.position <= 4)
+        .order_by(ranked.c.lot_id, ranked.c.position)
+    ):
+        roll_codes[lot_id].append(code)
+        roll_counts[lot_id] = count
     return [
-        {"id": entry, "lot_id": lot, "challan": challan, "mill": mill, "decision": action, "at": at}
+        {
+            "id": entry,
+            "lot_id": lot,
+            "challan": challan,
+            "mill": mill,
+            "decision": action,
+            "at": at,
+            "roll_codes": roll_codes[lot],
+            "roll_count": roll_counts.get(lot, 0),
+        }
         for entry, lot, challan, mill, action, at in rows
     ]
 

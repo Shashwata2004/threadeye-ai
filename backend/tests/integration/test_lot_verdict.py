@@ -3,14 +3,16 @@ supervisor, audited."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
+from uuid import UUID
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from tests.conftest import login
 from tests.integration.test_live_inspection import META, _run_to_end, _start
-from threadeye.db.models import AuditLog
+from threadeye.db.models import AuditLog, Lot
 from threadeye.db.session import get_sessionmaker
 
 
@@ -117,6 +119,41 @@ def test_lot_verdict_follows_the_rolls_and_a_supervisor_decides(client: TestClie
     with get_sessionmaker()() as db:
         entries = list(db.scalars(select(AuditLog).where(AuditLog.action == "lot.decision")))
         assert len(entries) == 2  # The inspect-all instruction and one final disposition.
+
+
+def test_supervisor_can_record_missing_roll_decision_after_legacy_lot_acceptance(client: TestClient) -> None:
+    lot_id, (roll_code,) = _lot(client, "CH-LEGACY-ACCEPTED", 1)
+    inspection_id = _inspect_to_verdict(client, roll_code)
+    login(client, "supervisor")
+    supervisor = client.get("/api/v1/auth/me").json()
+    with get_sessionmaker().begin() as db:
+        lot = db.get(Lot, UUID(lot_id))
+        assert lot is not None
+        # Older versions allowed the challan to be accepted before the roll decision was recorded.
+        lot.decision = "ACCEPT"
+        lot.decision_reason = "Prior challan acceptance"
+        lot.decision_by = UUID(supervisor["id"])
+        lot.decision_at = datetime.now(UTC)
+        lot.lot_verdict = "ACCEPT"
+
+    url = f"/api/v1/lots/{lot_id}/verdict"
+    before = client.get(url).json()
+    assert before["decision"]["decision"] == "ACCEPT"
+    assert before["rolls"][0]["final_verdict"] is None
+
+    response = client.post(
+        f"/api/v1/inspections/{inspection_id}/decision",
+        json={"final_verdict": "ACCEPT", "reason": "Reviewed the roll inspection"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["final_verdict"] == "ACCEPT"
+    assert response.json()["decision_by"] == supervisor["display_name"]
+
+    after = client.get(url).json()
+    assert after["decision"] == before["decision"]
+    assert after["rolls"][0]["final_verdict"] == "ACCEPT"
+    (roll,) = client.get("/api/v1/rolls", params={"lot_id": lot_id}).json()
+    assert roll["supervisor_decision"] == "ACCEPT"
 
 
 def test_a_failed_roll_counts_as_failed_when_accepted_with_a_claim(client: TestClient) -> None:

@@ -16,6 +16,7 @@ from collections import Counter
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, Response, StreamingResponse
@@ -813,11 +814,12 @@ def roll_report(
     db: Session = Depends(get_db),
 ) -> Response:
     content, _, snapshot = _roll_report(db, _get(db, inspection_id), lang)
+    filename = quote(f"roll-report-{snapshot.roll_code}.pdf", safe="")
     return Response(
         content,
         media_type="application/pdf",
         headers={
-            "Content-Disposition": f'inline; filename="roll-report-{snapshot.roll_code}.pdf"',
+            "Content-Disposition": f"inline; filename*=UTF-8''{filename}",
             "Cache-Control": "no-store",
         },
     )

@@ -101,8 +101,9 @@ function DecisionPanel({ id, insp }: { id: string; insp: Inspection }) {
   }
 
   return (
-    <section className="space-y-2 rounded-lg border border-slate-200 bg-white p-4" data-testid="decision">
+    <section id="roll-decision" className="scroll-mt-6 space-y-2 rounded-lg border border-slate-200 bg-white p-4" data-testid="decision">
       <h2 className="font-semibold">{t("verdict.decision")}</h2>
+      {!locked && <p className="text-sm text-slate-600">{t("verdict.pendingDecision")}</p>}
       {insp.final_verdict && (
         <p className="rounded bg-teal-50 px-3 py-2 text-sm text-teal-900" data-testid="decision-current">
           ✓{" "}
@@ -132,7 +133,7 @@ function DecisionPanel({ id, insp }: { id: string; insp: Inspection }) {
         rows={2}
       />
       {!locked && override && <p className="text-xs font-semibold text-amber-800">{t("verdict.override")}</p>}
-      {error && <p className="text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {locked ? <p className="text-sm text-slate-500" data-testid="decision-locked">{t("verdict.locked")}</p> :
         <Button onClick={() => void save()} disabled={saving || reason.trim().length < 3}>
           {saving ? t("live.saving") : t("verdict.decide")}

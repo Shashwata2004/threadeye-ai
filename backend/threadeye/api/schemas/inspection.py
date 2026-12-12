@@ -10,6 +10,7 @@ from pydantic import Field, model_validator
 
 from threadeye.api.schemas.common import ApiModel
 from threadeye.api.schemas.events import EventEnvelope
+from threadeye.core.ids import ROLL_CODE_MAX_LENGTH
 
 InspectionStatus = Literal["created", "running", "paused", "interrupted", "completed", "aborted"]
 Verdict = Literal["PASS", "BORDERLINE", "FAIL"]
@@ -25,7 +26,7 @@ class SourceSpec(ApiModel):
 
 
 class InspectionCreate(ApiModel):
-    roll_code: str = Field(min_length=1, max_length=64)
+    roll_code: str = Field(min_length=1, max_length=ROLL_CODE_MAX_LENGTH)
     machine_id: uuid.UUID
     source: SourceSpec | None = None
     provider_config_id: uuid.UUID | None = None

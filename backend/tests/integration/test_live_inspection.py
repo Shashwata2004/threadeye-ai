@@ -139,7 +139,9 @@ def test_uploaded_video_opens_from_its_registered_roll(
     saved = client.post(register_url, json=body)
     assert saved.status_code == 201, saved.text
     roll = saved.json()
-    assert roll["roll_code"].startswith("SAMPLEMI-CH-LIVE-SIM-")
+    assert roll["roll_code"].startswith("SMAS-")
+    assert "-STORE-VIDEO-01-20261005-" in roll["roll_code"]
+    assert roll["roll_code"] == metadata["roll_code_template"].replace("{roll_number}", "STORE-VIDEO-01")
     assert roll["mill_roll_no"] == "STORE-VIDEO-01"
     assert client.post(register_url, json=body).json()["id"] == roll["id"]
 

@@ -15,11 +15,13 @@ const video = (name: string) => ({ name, mimeType: "video/mp4", buffer: Buffer.f
 
 async function mockReceiving(page: Page, role: string, inspected = false) {
   const state = { deleteRequests: 0, deleted: false, uploads: 0, saves: 0 };
+  const uploadTemplates = new Map<string, string>();
   const write = role === "store_incharge" || role === "admin";
   const canInspect = ["admin", "inspector", "qc_supervisor"].includes(role);
   const permissions = ["lots.read", "rolls.read", "inspections.read", "master_data.read"];
   if (write) permissions.push("lots.write", "lots.delete", "rolls.write");
   if (canInspect) permissions.push("inspections.run");
+  if (canInspect) permissions.push("workflow.notifications.read");
   if (role === "qc_supervisor" || role === "admin") permissions.push("verdict.decide");
   const rolls: Roll[] = inspected ? [{
     id: "roll-1", lot_id: LOT.id, roll_code: "TE-000001", mill_roll_no: "M-77", declared_length_yd: 112,
@@ -31,6 +33,17 @@ async function mockReceiving(page: Page, role: string, inspected = false) {
     const path = new URL(route.request().url()).pathname;
     const method = route.request().method();
     if (path.endsWith("/auth/me")) return route.fulfill({ json: { id: "test", role, locale: "en", display_name: "Test user", permissions } });
+    if (path === "/api/v1/workflow-notifications") {
+      const common = { lot_id: LOT.id, challan: LOT.challan_no, at: "2026-10-04T00:00:00Z" };
+      return route.fulfill({ json: [
+        { ...common, id: 1, event: "lot.create" },
+        { ...common, id: 2, event: "rolls.create", roll_count: 1, roll_codes: ["TE-000001"] },
+        ...(role === "qc_supervisor" ? [{
+          ...common, id: 3, event: "inspection.complete", inspection_id: "inspection-1",
+          inspection_finalized: true, roll_codes: ["TE-000001"],
+        }] : []),
+      ] });
+    }
     if (path === "/api/v1/receiving/suggestions") return route.fulfill({ json: {
       challan_no: ["CH-042"], order_ref: ["PO-9"], fabric_type: ["Twill"], colour: ["Navy"],
       mill_roll_no: ["M-77"], dye_lot: ["D-8"], declared_length_yd: [112], declared_width_in: [60],
@@ -48,8 +61,11 @@ async function mockReceiving(page: Page, role: string, inspected = false) {
     }
     if (path.endsWith("/roll-video") && method === "POST") {
       state.uploads++;
+      const upload_id = randomUUID();
+      const roll_code_template = `SMBN-{roll_number}-20261004-${String(state.uploads).padStart(6, "0")}`;
+      uploadTemplates.set(upload_id, roll_code_template);
       return route.fulfill({ json: {
-        upload_id: randomUUID(), seconds: 12.1, width_px: 960, height_px: 540, simulated: false,
+        upload_id, roll_code_template, seconds: 12.1, width_px: 960, height_px: 540, simulated: false,
         mill_roll_no: null, declared_length_yd: null, declared_width_in: null, dye_lot: null,
       } });
     }
@@ -58,7 +74,8 @@ async function mockReceiving(page: Page, role: string, inspected = false) {
       const body = route.request().postDataJSON() as { rolls: (RollCreate & { upload_id: string })[] };
       expect(new Set(body.rolls.map((item) => item.upload_id)).size).toBe(body.rolls.length);
       rolls.push(...body.rolls.map((roll, index): Roll => ({
-        ...roll, id: `roll-${index + 1}`, lot_id: LOT.id, roll_code: `TE-00000${index + 1}`,
+        ...roll, id: `roll-${index + 1}`, lot_id: LOT.id,
+        roll_code: uploadTemplates.get(roll.upload_id)!.replace("{roll_number}", roll.mill_roll_no),
         supervisor_decision: null, status: "registered", selected_for_inspection: false, is_sample_data: false,
         dye_lot: roll.dye_lot ?? null, gsm: roll.gsm ?? null, label_printed_at: null,
       })));
@@ -110,35 +127,50 @@ test.describe("Receiving handoff", () => {
 
     await input.setInputFiles([video("one.mp4")]);
     await expect(rows).toHaveCount(1);
-    await input.setInputFiles([video("one.mp4"), video("two.mp4")]);
+    await input.setInputFiles([video("R01-Gray.mp4"), video("R02-Off-White.mp4")]);
     await expect(rows).toHaveCount(2);
-    await expect(rows.nth(1)).toContainText("two.mp4");
+    await expect(rows.nth(1)).toContainText("R02-Off-White.mp4");
+    await expect(rows.first().getByLabel("Roll code", { exact: true })).toHaveValue("SMBN-R01-20261004-000002");
+    await expect(rows.nth(1).getByLabel("Roll code", { exact: true })).toHaveValue("SMBN-R02-20261004-000003");
+    await rows.first().getByLabel("Roll code", { exact: true }).clear();
     await form.getByRole("button", { name: "Save rolls" }).click();
     await expect(form.getByRole("alert")).toContainText("Enter a roll number, length, and width");
-    await expect(rows.first().getByLabel("Mill roll no.")).toHaveAttribute("aria-invalid", "true");
+    await expect(rows.first().getByLabel("Roll code", { exact: true })).toHaveAttribute("aria-invalid", "true");
     expect(state.saves).toBe(0);
 
-    for (const [label, value] of [["Mill roll no.", "M-77"], ["Length (yd)", "112"], ["Width (in)", "60"], ["Dye lot", "D-8"]]) {
+    for (const [label, value] of [["Roll code", "M-77"], ["Length (yd)", "112"], ["Width (in)", "60"], ["Dye lot", "D-8"]]) {
       const list = await rows.first().getByLabel(label, { exact: true }).getAttribute("list");
       await expect(page.locator(`datalist[id="${list}"] option`)).toHaveAttribute("value", value);
     }
     for (let index = 0; index < 2; index++) {
       const row = rows.nth(index);
-      await row.getByLabel("Mill roll no.").fill(`STORE-${index + 1}`);
+      const code = index === 0 ? "SMBN-STORE-1-20261004-000002" : "STORE-2";
+      await row.getByLabel("Roll code", { exact: true }).fill(code);
       await row.getByLabel("Length (yd)").fill("112");
       await row.getByLabel("Width (in)").fill("60");
       await row.getByLabel("Dye lot").fill("D-8");
     }
+    const firstCode = "SMBN-STORE-1-20261004-000002";
+    const secondCode = "SMBN-STORE-2-20261004-000003";
+    await expect(rows.first().getByLabel("Roll code", { exact: true })).toHaveValue(firstCode);
+    await expect(rows.nth(1).getByLabel("Roll code", { exact: true })).toHaveValue(secondCode);
+    await expect(rows.getByTestId("roll-code-preview")).toHaveCount(0);
     await form.getByRole("button", { name: "Save rolls" }).click();
     const table = page.getByTestId("rolls-table");
     await expect(table.locator("tbody tr")).toHaveCount(2);
     expect(state.uploads).toBe(3);
     expect(state.saves).toBe(1);
-    await table.getByRole("row").filter({ hasText: "TE-000001" }).getByRole("button", { name: "Edit" }).click();
-    const editForm = table.getByRole("form", { name: "Edit roll TE-000001" });
+    await expect(table.getByRole("columnheader", { name: "Mill roll no." })).toHaveCount(0);
+    await expect(table.getByRole("cell", { name: firstCode, exact: true })).toBeVisible();
+    await expect(table.getByRole("cell", { name: secondCode, exact: true })).toBeVisible();
+    const firstRow = table.getByRole("row").filter({ hasText: firstCode });
+    await firstRow.getByRole("button", { name: "Edit", exact: true }).click();
+    const editForm = table.getByRole("form", { name: `Edit roll ${firstCode}` });
     await editForm.getByLabel("Mill roll no.").fill("STORE-101");
     await editForm.getByRole("button", { name: "Save changes" }).click();
-    await expect(table).toContainText("STORE-101");
+    await expect(editForm).toHaveCount(0);
+    await firstRow.getByRole("button", { name: "Edit", exact: true }).click();
+    await expect(editForm.getByLabel("Mill roll no.")).toHaveValue("STORE-101");
   });
 
   for (const role of ["store_incharge", "admin"]) {
@@ -193,6 +225,25 @@ test.describe("Receiving handoff", () => {
       const option = page.getByTestId("inspection-roll").locator('option[value="TE-000001"]');
       await expect(option).toHaveText("TE-000001 · Accept with a claim");
       await page.getByTestId("inspection-roll").selectOption("TE-000001");
+    });
+  }
+
+  for (const role of ["inspector", "qc_supervisor"]) {
+    test(`${role} sees the right workflow notifications and links`, async ({ page }) => {
+      await mockReceiving(page, role);
+      await page.goto("/lots");
+      const menu = page.locator("details").filter({ has: page.locator("summary").filter({ hasText: "Notifications" }) });
+      await menu.locator("summary").click();
+      await expect(menu.getByText("The Store Manager registered a new challan.")).toBeVisible();
+      await expect(menu.getByText("The Store Manager registered 1 roll.")).toBeVisible();
+      await expect(menu.getByRole("link", { name: LOT.challan_no, exact: true }).first()).toHaveAttribute("href", `/lots/${LOT.id}`);
+      const finished = menu.getByText("The Inspector finished this roll’s inspection.");
+      if (role === "qc_supervisor") {
+        await expect(finished).toBeVisible();
+        await expect(menu.getByRole("link", { name: "TE-000001", exact: true })).toHaveAttribute("href", "/inspections/inspection-1#roll-decision");
+      } else {
+        await expect(finished).toHaveCount(0);
+      }
     });
   }
 });

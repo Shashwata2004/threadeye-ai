@@ -4,6 +4,8 @@ import os
 import time
 import uuid
 
+ROLL_CODE_MAX_LENGTH = 128
+
 
 def uuid7() -> uuid.UUID:
     unix_ms = time.time_ns() // 1_000_000

@@ -266,6 +266,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workflow-notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Workflow Notifications */
+        get: operations["workflow_notifications_api_v1_workflow_notifications_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/delivery-notifications": {
         parameters: {
             query?: never;
@@ -1989,6 +2006,10 @@ export interface components {
             challan: string;
             /** Mill */
             mill: string;
+            /** Roll Codes */
+            roll_codes: string[];
+            /** Roll Count */
+            roll_count: number;
             /**
              * Decision
              * @enum {string}
@@ -3213,6 +3234,11 @@ export interface components {
              * Format: uuid
              */
             upload_id: string;
+            /**
+             * Roll Code Template
+             * @description Reserved code with a {roll_number} placeholder for the store-entered number.
+             */
+            roll_code_template: string;
             /** Seconds */
             seconds: number;
             /** Width Px */
@@ -3867,6 +3893,42 @@ export interface components {
             /** Last Seen At */
             last_seen_at: string | null;
         };
+        /** WorkflowNotificationOut */
+        WorkflowNotificationOut: {
+            /** Id */
+            id: number;
+            /**
+             * Event
+             * @enum {string}
+             */
+            event: "lot.create" | "rolls.create" | "inspection.complete";
+            /**
+             * Lot Id
+             * Format: uuid
+             */
+            lot_id: string;
+            /** Challan */
+            challan: string;
+            /** Roll Codes */
+            roll_codes?: string[];
+            /**
+             * Roll Count
+             * @default 0
+             */
+            roll_count: number;
+            /** Inspection Id */
+            inspection_id?: string | null;
+            /**
+             * Inspection Finalized
+             * @default false
+             */
+            inspection_finalized: boolean;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -4500,6 +4562,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    workflow_notifications_api_v1_workflow_notifications_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowNotificationOut"][];
                 };
             };
         };

@@ -40,6 +40,8 @@ class DeliveryNotificationOut(ApiModel):
     lot_id: uuid.UUID
     challan: str
     mill: str
+    roll_codes: list[str]
+    roll_count: int
     decision: Literal["ACCEPT", "ACCEPT_WITH_REJECTS", "REJECT", "INSPECT_ALL"]
     at: datetime
 
@@ -50,6 +52,18 @@ class CuttingNotificationOut(ApiModel):
     challan: str
     roll_code: str
     acknowledged_by: str | None
+    at: datetime
+
+
+class WorkflowNotificationOut(ApiModel):
+    id: int
+    event: Literal["lot.create", "rolls.create", "inspection.complete"]
+    lot_id: uuid.UUID
+    challan: str
+    roll_codes: list[str] = Field(default_factory=list)
+    roll_count: int = 0
+    inspection_id: uuid.UUID | None = None
+    inspection_finalized: bool = False
     at: datetime
 
 

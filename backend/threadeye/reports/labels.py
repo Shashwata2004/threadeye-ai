@@ -1,6 +1,6 @@
 """QR roll labels: one 100 × 50 mm label per roll (thermal label printers), as one PDF.
 
-The QR encodes only the roll code (e.g. ``TE-000123``), so any USB scanner can type it into the
+The QR encodes only the roll code, so a scanner can enter it in the
 "load roll" field. Labels of sample/fictional lots say SAMPLE DATA.
 """
 
@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 import segno
 from fpdf import FPDF
+from fpdf.enums import WrapMode
 
 from threadeye.reports.pdf import BENGALI, FONT_DIR, LATIN
 
@@ -58,15 +59,10 @@ def build_labels_pdf(labels: Sequence[LabelData]) -> bytes:
     for lab in labels:
         pdf.add_page()
         pdf.image(_qr_png(lab.roll_code), x=3, y=3, w=40, h=40)
-        pdf.set_xy(3, 44)
-        pdf.set_font(LATIN, "B", 9)
-        pdf.cell(40, 4, lab.roll_code, align="C")
-
         x = 46.0
-        pdf.set_xy(x, 4)
-        pdf.set_font(LATIN, "B", 16)
-        pdf.cell(0, 8, lab.roll_code, new_x="LMARGIN", new_y="NEXT")
-        pdf.set_font(LATIN, "", 8)
+        pdf.set_xy(x, 3)
+        pdf.set_font(LATIN, "B", 7)
+        pdf.multi_cell(0, 3.2, lab.roll_code, wrapmode=WrapMode.CHAR, new_y="NEXT")
         rows = [
             ("Mill roll", lab.mill_roll_no),
             ("Challan", lab.challan_no),
@@ -77,14 +73,14 @@ def build_labels_pdf(labels: Sequence[LabelData]) -> bytes:
         ]
         if lab.dye_lot:
             rows.append(("Dye lot", lab.dye_lot))
-        y = 13.0
+        y = pdf.get_y() + 1
         for key, value in rows:
             pdf.set_xy(x, y)
             pdf.set_font(LATIN, "B", 7)
             pdf.cell(14, 4, key)
             pdf.set_font(LATIN, "", 7)
             pdf.cell(0, 4, value[:42])
-            y += 4.2
+            y += 3.8
         if lab.is_sample_data:
             pdf.set_xy(x, 44)
             pdf.set_font(LATIN, "B", 8)

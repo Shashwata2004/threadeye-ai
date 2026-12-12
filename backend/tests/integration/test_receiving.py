@@ -13,7 +13,7 @@ from tests.conftest import login
 from tests.integration.test_live_inspection import _start
 from threadeye.db.models import AuditLog, Blob, Roll, Setting
 from threadeye.db.session import get_sessionmaker
-from threadeye.services import datasets, roll_uploads
+from threadeye.services import datasets, receiving, roll_uploads
 
 pytestmark = pytest.mark.integration
 
@@ -24,13 +24,15 @@ def refs(client: TestClient) -> tuple[str, str]:
     return supplier, buyer
 
 
-def new_lot(client: TestClient, challan: str = "CH-2026-0042", rolls: int = 5) -> dict:  # type: ignore[type-arg]
+def new_lot(
+    client: TestClient, challan: str = "CH-2026-0042", rolls: int = 5, *, supplier_id: str | None = None
+) -> dict:  # type: ignore[type-arg]
     supplier, buyer = refs(client)
     r = client.post(
         "/api/v1/lots",
         json={
             "challan_no": challan,
-            "supplier_id": supplier,
+            "supplier_id": supplier_id or supplier,
             "buyer_id": buyer,
             "fabric_type": "Cotton twill 3/1",
             "colour": "Navy",
@@ -60,7 +62,11 @@ def test_register_a_five_roll_lot_and_print_labels(client: TestClient) -> None:
     assert r.status_code == 201, r.text
     rolls = r.json()
     codes = [x["roll_code"] for x in rolls]
-    assert len(set(codes)) == 5 and all(c.startswith("TE-") and len(c) == 9 for c in codes)
+    assert len(set(codes)) == 5
+    for code, roll in zip(codes, ROLLS, strict=True):
+        assert code.startswith("DTL-")
+        assert f"-{roll['mill_roll_no']}-20261004-" in code
+        assert code.rsplit("-", 1)[1].isdigit()
     assert client.get(f"/api/v1/lots/{lot['id']}").json()["rolls_registered"] == 5
 
     s = client.get(f"/api/v1/lots/{lot['id']}/sampling-suggestion").json()
@@ -82,6 +88,61 @@ def test_register_a_five_roll_lot_and_print_labels(client: TestClient) -> None:
         actions = set(db.scalars(select(AuditLog.action)).all())
     assert all(printed)
     assert {"lot.create", "rolls.create", "labels.print"} <= actions
+
+
+def test_readable_roll_codes_with_long_numbers_are_unique_and_usable(client: TestClient) -> None:
+    login(client, "store")
+    mills = client.get("/api/v1/suppliers").json()
+    mill = next(item for item in mills if item["name"] == "Sample Mill B, Narayanganj (fictional)")
+    number = "রোল-" + "ABC123" * 10
+    expected_roll_token = number.upper()
+    codes = []
+    for challan in ("CH-LONG-CODE-A", "CH-LONG-CODE-B"):
+        lot = new_lot(client, challan, rolls=1, supplier_id=mill["id"])
+        result = client.post(
+            f"/api/v1/lots/{lot['id']}/rolls",
+            json={
+                "rolls": [
+                    {
+                        **ROLLS[0],
+                        "mill_roll_no": number,
+                    }
+                ]
+            },
+        )
+        assert result.status_code == 201, result.text
+        (roll,) = result.json()
+        code = roll["roll_code"]
+        assert code.startswith(f"SMBN-{expected_roll_token}-20261004-")
+        assert len(code) > 64
+        (searched,) = client.get("/api/v1/rolls", params={"code": code.lower()}).json()
+        assert searched["id"] == roll["id"]
+        labels = client.get(f"/api/v1/rolls/{roll['id']}/label.pdf")
+        assert labels.status_code == 200 and labels.content.startswith(b"%PDF-")
+        assert "filename*=UTF-8''" in labels.headers["Content-Disposition"]
+        codes.append(code)
+    assert codes[0] != codes[1]
+    assert _start(client, codes[0])["roll"]["roll_code"] == codes[0]
+
+
+def test_old_label_and_current_roll_code_resolve_to_the_same_roll(client: TestClient) -> None:
+    login(client, "store")
+    lot = new_lot(client, rolls=1)
+    (original,) = client.post(f"/api/v1/lots/{lot['id']}/rolls", json={"rolls": ROLLS[:1]}).json()
+    serial = original["roll_code"].rsplit("-", 1)[1]
+    old_code = f"DBLTEXTI-CH-2026-0042-{serial}"
+    with get_sessionmaker().begin() as db:
+        roll = db.get(Roll, uuid.UUID(original["id"]))
+        assert roll is not None
+        roll.roll_code = old_code
+        db.flush()
+        assert receiving.backfill_roll_codes(db) == [(old_code, original["roll_code"])]
+    for code in [old_code, original["roll_code"]]:
+        found = client.get(f"/api/v1/rolls/by-code/{code.lower()}").json()
+        assert found["id"] == original["id"] and found["roll_code"] == original["roll_code"]
+    (found,) = client.get("/api/v1/rolls", params={"code": "DBLTEXTI-CH-2026"}).json()
+    assert found["id"] == original["id"] and found["roll_code"] == original["roll_code"]
+    assert _start(client, old_code)["roll"]["roll_code"] == original["roll_code"]
 
 
 def test_receiving_rejects_duplicates_and_bad_references(client: TestClient) -> None:
@@ -225,11 +286,20 @@ def test_roll_video_batch_and_challan_deletion(
     )
     assert client.post(url + "/rolls", json={"rolls": ROLLS[:3]}).status_code == 409
     assert client.get(url).json()["rolls_registered"] == 0
+    login(client, "inspector")
+    workflow = "/api/v1/workflow-notifications"
+    assert [entry["event"] for entry in client.get(workflow).json()] == ["lot.create"]
+    login(client, "store")
     created = client.post(url + "/roll-videos", json={"rolls": batch})
     assert created.status_code == 201, created.text
     rolls = created.json()
     assert [item["id"] for item in rolls] == [item["upload_id"] for item in batch]
     assert client.post(url + "/roll-videos", json={"rolls": batch}).json() == rolls
+    login(client, "supervisor")
+    received, new_challan = client.get(workflow).json()
+    assert (received["event"], new_challan["event"]) == ("rolls.create", "lot.create")
+    assert received["roll_codes"] == [roll["roll_code"] for roll in rolls]
+    login(client, "store")
     paths = [tmp_path / datasets.upload_dataset_id(uuid.UUID(item["id"])) for item in rolls]
     assert all((path / "roll_video.mp4").is_file() for path in paths)
     original_dataset = paths[0].name

@@ -28,7 +28,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import event, select
+from sqlalchemy import event, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -368,7 +368,8 @@ def create(
     ip: str | None = None,
     require_trained_detector: bool = False,
 ) -> Inspection:
-    roll = db.scalar(select(Roll).where(Roll.roll_code == roll_code.strip().upper()).with_for_update())
+    code = roll_code.strip().upper()
+    roll = db.scalar(select(Roll).where(or_(Roll.roll_code == code, Roll.legacy_roll_code == code)).with_for_update())
     if roll is None:
         raise InspectionError(404, "no roll with this code")
     machine = db.get(Machine, machine_id)

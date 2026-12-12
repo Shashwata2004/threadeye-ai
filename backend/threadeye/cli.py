@@ -42,6 +42,18 @@ def _migrate(args: argparse.Namespace) -> int:
     return 0
 
 
+def _backfill_roll_codes(_: argparse.Namespace) -> int:
+    from threadeye.db.session import get_sessionmaker
+    from threadeye.services.receiving import backfill_roll_codes
+
+    with get_sessionmaker().begin() as db:
+        changes = backfill_roll_codes(db)
+    for old_code, new_code in changes:
+        print(f"{old_code} -> {new_code}")
+    print(f"Updated {len(changes)} roll codes.")
+    return 0
+
+
 def _seed_demo_users(args: argparse.Namespace) -> int:
     from threadeye.security.seed import seed_demo_users, seed_demo_users_sql
     from threadeye.settings import get_settings
@@ -364,6 +376,11 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("migrate", help="apply database migrations (alembic upgrade head)")
     p.add_argument("--sql", action="store_true", help="print the SQL instead of connecting")
     p.set_defaults(fn=_migrate)
+
+    p = sub.add_parser(
+        "backfill-roll-codes", help="update existing roll codes and retain their printed codes as aliases"
+    )
+    p.set_defaults(fn=_backfill_roll_codes)
 
     p = sub.add_parser("seed-demo-users", help="create one demo account per role (password from env)")
     p.add_argument("--sql", action="store_true", help="print the SQL instead of connecting")

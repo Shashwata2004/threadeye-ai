@@ -158,10 +158,6 @@ export default function LoginPage() {
         </LoginRobot>
         <p className={`mt-4 text-xs ${styles.demoHint}`}>{t("login.demoHint")}</p>
       </main>
-      <div
-        aria-hidden="true"
-        className={`te-sketch-login pointer-events-none bg-contain bg-bottom bg-no-repeat opacity-35 ${styles.factoryIllustration}`}
-      />
     </div>
   );
 }

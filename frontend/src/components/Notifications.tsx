@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQueries } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import Link from "next/link";
 import { useState } from "react";
@@ -8,60 +8,118 @@ import { request } from "@/lib/api/operations";
 import type { components } from "@/lib/api/schema";
 import { ghostBtn, useBi } from "./screenKit";
 
-type Notification = components["schemas"]["DeliveryNotificationOut"] | components["schemas"]["CuttingNotificationOut"];
+type Notification = components["schemas"]["DeliveryNotificationOut"]
+  | components["schemas"]["CuttingNotificationOut"] | components["schemas"]["WorkflowNotificationOut"];
+const kinds = ["cutting", "delivery", "workflow"] as const;
+type Kind = (typeof kinds)[number];
 
-export function Notifications({userId, kind}: {userId: string; kind: "delivery" | "cutting"}) {
+function readSeen(kind: Kind, userId: string) {
+  try { return Number(localStorage.getItem(`threadeye.${kind}-notifications.v1.${userId}`)) || 0; }
+  catch { return 0; }
+}
+
+function notificationLink(entry: Notification) {
+  if ("roll_code" in entry) return `/inspections/${entry.inspection_id}/cutting`;
+  if ("decision" in entry) return `/lots/${entry.lot_id}#lot-decision`;
+  if (!entry.inspection_id) return `/lots/${entry.lot_id}`;
+  return entry.inspection_finalized
+    ? `/inspections/${entry.inspection_id}#roll-decision`
+    : `/inspect/${entry.inspection_id}`;
+}
+
+export function Notifications({userId, cutting, delivery, workflow}: {
+  userId: string; cutting: boolean; delivery: boolean; workflow: boolean;
+}) {
   const bi = useBi();
   const t = useTranslations("lotVerdict.decisions");
+  const activity = useTranslations("notifications");
   const format = useFormatter();
-  const feed = `${kind}-notifications`;
-  const storageKey = `threadeye.${feed}.v1.${userId}`;
-  const [seen, setSeen] = useState(() => {
-    try { return Number(localStorage.getItem(storageKey)) || 0; }
-    catch { return 0; }
+  const allowed = {cutting, delivery, workflow};
+  const feeds = kinds.filter(kind => allowed[kind]);
+  const [seen, setSeen] = useState(() => ({
+    cutting: readSeen("cutting", userId), delivery: readSeen("delivery", userId), workflow: readSeen("workflow", userId),
+  }));
+  const queries = useQueries({
+    queries: feeds.map(kind => ({
+      queryKey: [`${kind}-notifications`, userId],
+      queryFn: () => request<Notification[]>(`/api/v1/${kind}-notifications`),
+      refetchInterval: 15000,
+      refetchOnWindowFocus: true,
+    })),
   });
-  const query = useQuery({
-    queryKey: [feed, userId],
-    queryFn: () => request<Notification[]>(`/api/v1/${feed}`),
-    refetchInterval: 15000,
-  });
-  const entries = query.data ?? [];
-  const unread = entries.filter(entry => entry.id > seen).length;
+  const entries = queries.flatMap((query, index) =>
+    (query.data ?? []).map(entry => ({ entry, kind: feeds[index] })),
+  ).sort((a, b) => b.entry.id - a.entry.id);
+  const unread = entries.filter(({ entry, kind }) => entry.id > seen[kind]).length;
 
   function markRead() {
-    const latest = entries[0]?.id;
-    if (latest == null || latest <= seen) return;
-    setSeen(latest);
-    try { localStorage.setItem(storageKey, String(latest)); }
-    catch { /* The read marker still works for the current session. */ }
+    const next = { ...seen };
+    for (const { entry, kind } of entries) next[kind] = Math.max(next[kind], entry.id);
+    setSeen(next);
+    for (const kind of feeds) {
+      try { localStorage.setItem(`threadeye.${kind}-notifications.v1.${userId}`, String(next[kind])); }
+      catch { /* The read marker still works for the current session. */ }
+    }
   }
 
-  return <details className="relative z-20">
+  return <details className="relative z-20" onToggle={event => {
+    if (event.currentTarget.open) void Promise.all(queries.map(query => query.refetch()));
+  }}>
     <summary className="te-btn cursor-pointer rounded-md px-3 py-1 text-sm">
       {bi("Notifications", "নোটিফিকেশন")}{unread > 0 && ` (${unread})`}
     </summary>
-    <div className="absolute end-0 mt-2 w-[min(21rem,calc(100vw-2rem))] rounded-lg border border-(--te-line) bg-(--te-linen-card) p-3 text-(--te-ink) shadow-lg">
+    <div className="absolute end-0 mt-2 w-[min(32rem,calc(100vw-2rem))] rounded-lg border border-(--te-line) bg-(--te-linen-card) p-3 text-(--te-ink) shadow-lg">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">{kind === "delivery"
+        <h2 className="text-sm font-semibold">{workflow
+          ? activity("workflow")
+          : cutting && delivery
+          ? bi("Delivery decisions and cutting receipts", "চালানের সিদ্ধান্ত ও কাটিং নির্দেশনা গ্রহণ")
+          : delivery
           ? bi("Delivery decisions", "চালানের সিদ্ধান্ত")
           : bi("Cutting receipts", "কাটিং নির্দেশনা গ্রহণ")}</h2>
         {unread > 0 && <button type="button" className={ghostBtn} onClick={markRead}>{bi("Mark all read", "সব পড়া হয়েছে")}</button>}
       </div>
-      {query.isError && <p role="alert" className="text-sm">{bi("Could not load notifications.", "নোটিফিকেশন আনা যায়নি।")}</p>}
-      {query.isPending && <p className="text-sm">{bi("Loading…", "লোড হচ্ছে…")}</p>}
-      {query.isSuccess && !entries.length && <p className="text-sm">{bi("No notifications yet.", "এখনও কোনো নোটিফিকেশন নেই।")}</p>}
+      {queries.some(query => query.isError) && <p role="alert" className="text-sm">{bi("Could not load notifications.", "নোটিফিকেশন আনা যায়নি।")}</p>}
+      {queries.some(query => query.isPending) && <p className="text-sm">{bi("Loading…", "লোড হচ্ছে…")}</p>}
+      {queries.every(query => query.isSuccess) && !entries.length && <p className="text-sm">{bi("No notifications yet.", "এখনও কোনো নোটিফিকেশন নেই।")}</p>}
       <ul className="max-h-80 divide-y divide-(--te-line) overflow-y-auto">
-        {entries.map(entry => <li key={entry.id} className="py-2 text-sm">
-          <Link className="font-semibold text-brand-teal underline"
-            href={"roll_code" in entry ? `/inspections/${entry.inspection_id}/cutting` : `/lots/${entry.lot_id}#lot-decision`}
+        {entries.map(({ entry, kind }) => <li key={entry.id} className="py-2 text-sm">
+          <Link className="font-semibold text-brand-teal underline [overflow-wrap:anywhere]"
+            href={notificationLink(entry)}
             onClick={event => { event.currentTarget.closest("details")?.removeAttribute("open"); }}>
-            {entry.challan}
+            {"roll_code" in entry ? <span className="font-mono">{entry.roll_code}</span>
+              : "event" in entry && entry.event === "inspection.complete"
+                ? <span className="font-mono">{entry.roll_codes?.[0] ?? entry.challan}</span>
+                : entry.challan}
           </Link>
-          {entry.id > seen && <span className="ms-2 text-xs font-semibold">{bi("New", "নতুন")}</span>}
-          {"roll_code" in entry ? <p>{entry.roll_code} · {entry.acknowledged_by
-            ? bi(`${entry.acknowledged_by} acknowledged the cutting instructions.`, `${entry.acknowledged_by} কাটিং নির্দেশনা গ্রহণ করেছেন।`)
-            : bi("Cutting instructions acknowledged.", "কাটিং নির্দেশনা গ্রহণ করা হয়েছে।")}</p>
-            : <p>{entry.mill} · {t(entry.decision)}</p>}
+          {entry.id > seen[kind] && <span className="ms-2 text-xs font-semibold">{bi("New", "নতুন")}</span>}
+          {"roll_code" in entry ? <>
+            <p className="text-xs text-(--te-ink-soft)">{entry.challan}</p>
+            <p>{entry.acknowledged_by
+              ? bi(`${entry.acknowledged_by} acknowledged the cutting instructions.`, `${entry.acknowledged_by} কাটিং নির্দেশনা গ্রহণ করেছেন।`)
+              : bi("Cutting instructions acknowledged.", "কাটিং নির্দেশনা গ্রহণ করা হয়েছে।")}</p>
+          </>
+            : <>
+              {"event" in entry ? (
+                entry.event === "inspection.complete" ? <>
+                  <p className="text-xs text-(--te-ink-soft)">{entry.challan}</p>
+                  <p>{activity("inspectionCompleted")}</p>
+                </> : <p>{entry.event === "lot.create"
+                  ? activity("challanRegistered")
+                  : activity("rollsRegistered", { count: entry.roll_count ?? 0 })}</p>
+              ) : <p>{entry.mill} · {t(entry.decision)}</p>}
+              {!("event" in entry && entry.event === "inspection.complete") && !!entry.roll_codes?.length && (
+                <ul aria-label={bi("Roll codes", "রোল কোড")} className="font-mono text-xs [overflow-wrap:anywhere]">
+                  {entry.roll_codes.map(code => <li key={code}>{code}</li>)}
+                </ul>
+              )}
+              {"decision" in entry && entry.roll_count > (entry.roll_codes?.length ?? 0) && (
+                <p className="text-xs text-(--te-ink-soft)">{bi(
+                  `${format.number(entry.roll_count)} rolls in this challan`,
+                  `এই চালানে মোট ${format.number(entry.roll_count)}টি রোল`,
+                )}</p>
+              )}
+            </>}
           <time dateTime={entry.at} className="text-xs text-(--te-ink-soft)">
             {format.dateTime(new Date(entry.at), {dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Dhaka"})}
           </time>

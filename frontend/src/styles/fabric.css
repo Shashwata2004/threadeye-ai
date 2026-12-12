@@ -223,19 +223,6 @@ html:lang(bn) .te-motto {
   background-image: url("/sketches/verification-stamp-dark.svg");
 }
 
-/* Garment worker at her sewing station, on the login page. Served from /login-art/ because the
- * proxy lets paths starting with "login" through without a session (the other sketches need one).
- * The edges fade out so the drawing melts into the linen instead of ending in a hard rectangle. */
-.te-sketch-login {
-  background-image: url("/login-art/garment-worker.webp");
-  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 60%, transparent 100%);
-  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 60%, transparent 100%);
-}
-[data-theme="dark"] .te-sketch-login {
-  background-image: url("/login-art/garment-worker-dark.webp");
-  opacity: 0.5; /* the dark copy uses a muted ink with capped shading, so it needs less fading */
-}
-
 /*
  * Dark mode for screens that still use the plain Tailwind palette (white cards, slate text,
  * pale status boxes). Mapping them here keeps those screens readable without editing them.

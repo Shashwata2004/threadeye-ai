@@ -68,6 +68,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
   const access = pageAccess(pathname);
   const allowed = canOpenPage(me, pathname);
+  const canSeeReceipts = hasPerm(me, "cutting.approve");
+  const canSeeDeliveryDecisions = hasPerm(me, "claims.write");
+  const canSeeWorkflow = hasPerm(me, "workflow.notifications.read");
 
   return (
     <div className="te-linen min-h-screen" data-theme={theme}>
@@ -81,8 +84,10 @@ export function AppShell({ children }: { children: ReactNode }) {
           <span className="text-sm text-(--te-ink-soft)" data-testid="current-user">
             {me.display_name} · {t(`roles.${me.role}`)}
           </span>
-          {me.role === "qc_supervisor" && <Notifications key={`cutting-${me.id}`} userId={me.id} kind="cutting"/>}
-          {hasPerm(me, "claims.write") && <Notifications key={`delivery-${me.id}`} userId={me.id} kind="delivery"/>}
+          {(canSeeReceipts || canSeeDeliveryDecisions || canSeeWorkflow) && (
+            <Notifications key={me.id} userId={me.id}
+              cutting={canSeeReceipts} delivery={canSeeDeliveryDecisions} workflow={canSeeWorkflow} />
+          )}
           <ThemeToggle />
           <LanguageToggle loggedIn />
           <button

@@ -771,6 +771,31 @@
         }
       }
     },
+    "/api/v1/workflow-notifications": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Workflow Notifications",
+        "operationId": "workflow_notifications_api_v1_workflow_notifications_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WorkflowNotificationOut"
+                  },
+                  "type": "array",
+                  "title": "Response Workflow Notifications Api V1 Workflow Notifications Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/delivery-notifications": {
       "get": {
         "tags": [
@@ -2697,7 +2722,7 @@
               "anyOf": [
                 {
                   "type": "string",
-                  "maxLength": 32
+                  "maxLength": 128
                 },
                 {
                   "type": "null"
@@ -5584,6 +5609,17 @@
             "type": "string",
             "title": "Mill"
           },
+          "roll_codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Roll Codes"
+          },
+          "roll_count": {
+            "type": "integer",
+            "title": "Roll Count"
+          },
           "decision": {
             "type": "string",
             "enum": [
@@ -5606,6 +5642,8 @@
           "lot_id",
           "challan",
           "mill",
+          "roll_codes",
+          "roll_count",
           "decision",
           "at"
         ],
@@ -6297,7 +6335,7 @@
         "properties": {
           "roll_code": {
             "type": "string",
-            "maxLength": 64,
+            "maxLength": 128,
             "minLength": 1,
             "title": "Roll Code"
           },
@@ -9093,6 +9131,11 @@
             "format": "uuid",
             "title": "Upload Id"
           },
+          "roll_code_template": {
+            "type": "string",
+            "title": "Roll Code Template",
+            "description": "Reserved code with a {roll_number} placeholder for the store-entered number."
+          },
           "seconds": {
             "type": "number",
             "title": "Seconds"
@@ -9157,6 +9200,7 @@
         "type": "object",
         "required": [
           "upload_id",
+          "roll_code_template",
           "seconds",
           "width_px",
           "height_px",
@@ -10690,6 +10734,75 @@
           "last_seen_at"
         ],
         "title": "WorkerStatus"
+      },
+      "WorkflowNotificationOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "event": {
+            "type": "string",
+            "enum": [
+              "lot.create",
+              "rolls.create",
+              "inspection.complete"
+            ],
+            "title": "Event"
+          },
+          "lot_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Lot Id"
+          },
+          "challan": {
+            "type": "string",
+            "title": "Challan"
+          },
+          "roll_codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Roll Codes"
+          },
+          "roll_count": {
+            "type": "integer",
+            "title": "Roll Count",
+            "default": 0
+          },
+          "inspection_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inspection Id"
+          },
+          "inspection_finalized": {
+            "type": "boolean",
+            "title": "Inspection Finalized",
+            "default": false
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "event",
+          "lot_id",
+          "challan",
+          "at"
+        ],
+        "title": "WorkflowNotificationOut"
       }
     }
   }
