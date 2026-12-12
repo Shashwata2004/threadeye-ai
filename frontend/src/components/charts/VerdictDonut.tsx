@@ -17,12 +17,12 @@ export default function VerdictDonut({ verdicts }: { verdicts: Record<string, nu
     {!total ? <ChartMessage/> : <>
       <div className="relative mx-auto h-64 w-full max-w-lg" role="img" aria-label={bi("Today's roll verdict distribution", "আজকের রোলের ফলাফলের অনুপাত")}>
         <ResponsiveContainer width="100%" height="100%">
-          <PieChart><Pie data={values.filter(v => v.value > 0)} dataKey="value" nameKey="name" innerRadius="62%" outerRadius="88%" stroke={c.background} isAnimationActive={false}>
+          <PieChart><Pie data={values.filter(v => v.value > 0)} dataKey="value" nameKey="name" innerRadius="62%" outerRadius="88%" stroke="var(--app-surface)" isAnimationActive={false}>
             {values.filter(v => v.value > 0).map(v => <Cell key={v.name} fill={v.color}/>) }
-          </Pie><Tooltip contentStyle={{ background: c.background, color: c.text, borderColor: c.grid }} itemStyle={{ color: c.text }}/></PieChart>
+          </Pie><Tooltip contentStyle={{ background: "var(--app-surface)", color: "var(--app-text)", borderColor: "var(--app-line)" }} itemStyle={{ color: "var(--app-text)" }}/></PieChart>
         </ResponsiveContainer>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-          <strong className="text-3xl font-bold">{total}</strong><span className="text-sm text-slate-500">{bi("rolls", "রোল")}</span>
+          <strong className="text-3xl font-bold">{total}</strong><span className="text-sm text-(--app-muted)">{bi("rolls", "রোল")}</span>
         </div>
       </div>
       <ul className="flex flex-wrap justify-center gap-x-5 gap-y-2 text-sm">{values.map(v => <li key={v.name} className="flex items-center gap-2">

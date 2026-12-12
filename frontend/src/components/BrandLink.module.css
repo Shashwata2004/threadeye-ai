@@ -1,0 +1,22 @@
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  min-height: 2.75rem;
+  color: inherit;
+  border-radius: .5rem;
+  font: 700 clamp(1.15rem, 2vw, 1.5rem)/1.1 var(--te-serif);
+  white-space: nowrap;
+}
+
+.brand:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 4px;
+}
+
+.mark {
+  width: 1.65rem;
+  height: 1.65rem;
+  flex: none;
+  color: var(--app-accent, currentColor);
+}

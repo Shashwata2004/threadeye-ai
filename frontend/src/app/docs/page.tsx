@@ -1,7 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { useQuery } from "@tanstack/react-query";
+import { BrandLink } from "@/components/BrandLink";
 import { Document, type DocumentData } from "@/components/docs/Document";
 import { LanguageToggle } from "@/components/LanguageToggle";
 import { ThemeToggle, useTheme } from "@/components/ThemeToggle";
@@ -9,6 +11,7 @@ import "@/styles/fabric.css";
 import "@/styles/docs.css";
 export default function DocsPage() {
   const theme = useTheme();
+  const t = useTranslations();
   const q = useQuery({
     queryKey: ["public-docs"],
     queryFn: async () => {
@@ -35,9 +38,7 @@ export default function DocsPage() {
   return (
     <main className="te-linen docs-surface min-h-screen" data-theme={theme}>
       <div className="docs-topbar flex flex-wrap items-center justify-between gap-3 border-b border-slate-300 p-4">
-        <Link href="/login" className="font-semibold">
-          ThreadEye AI
-        </Link>
+        <BrandLink name={t("app.name")} homeLabel={t("home.start")} />
         <div className="flex gap-3">
           <LanguageToggle loggedIn={false} />
           <ThemeToggle />
