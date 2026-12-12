@@ -1,11 +1,67 @@
-/* Match the dark canvas in components/home/home.module.css. */
+.page[data-theme] {
+  --login-photo-position: center;
+  --login-overlay: radial-gradient(
+    ellipse 29rem 75% at 50% 32%,
+    rgb(244 242 234 / 94%) 35%,
+    rgb(244 242 234 / 55%) 100%
+  );
+  isolation: isolate;
+  background: #eeeae0;
+}
+
+/* Reuse the /docs photograph and keep the crop viewport-sized as the page scrolls. */
+.page::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: var(--login-overlay), url("/images/docs-garment-factory.webp");
+  background-position: center, var(--login-photo-position);
+  background-repeat: no-repeat;
+  background-size: auto, cover;
+}
+
 .page[data-theme="dark"] {
-  --login-thread: #a3c6bf0a;
-  background:
-    repeating-linear-gradient(0deg, transparent 0 2px, var(--login-thread) 2px 3px),
-    repeating-linear-gradient(90deg, transparent 0 3px, var(--login-thread) 3px 4px),
-    radial-gradient(ellipse at 0 12rem, #182f3d, transparent 64%),
-    #102230;
+  --login-overlay: radial-gradient(
+    ellipse 29rem 75% at 50% 32%,
+    rgb(16 34 48 / 94%) 35%,
+    rgb(16 34 48 / 65%) 100%
+  );
+  background: #102230;
+}
+
+.demoHint {
+  color: #514737;
+}
+
+.page[data-theme="dark"] .demoHint {
+  color: #c1cdd4;
+}
+
+.page[data-theme="dark"] .validationMessage {
+  color: #fca5a5;
+}
+
+@media (max-width: 48rem) {
+  .page[data-theme] {
+    --login-photo-position: 62% center;
+    --login-overlay: linear-gradient(
+      180deg,
+      rgb(244 242 234 / 76%),
+      rgb(244 242 234 / 88%) 48%,
+      rgb(244 242 234 / 61%)
+    );
+  }
+
+  .page[data-theme="dark"] {
+    --login-overlay: linear-gradient(
+      180deg,
+      rgb(16 34 48 / 78%),
+      rgb(16 34 48 / 92%) 48%,
+      rgb(16 34 48 / 70%)
+    );
+  }
 }
 
 .factoryIllustration {

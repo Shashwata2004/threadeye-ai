@@ -13,6 +13,13 @@ import { api } from "@/lib/api/client";
 import "@/styles/fabric.css";
 import styles from "./login.module.css";
 
+// Apply the existing ThemeToggle preference before the form paints on a direct visit.
+const initialThemeScript = `try {
+  if (localStorage.getItem("te-theme") === "dark") {
+    document.currentScript.parentElement.dataset.theme = "dark";
+  }
+} catch {}`;
+
 export default function LoginPage() {
   const t = useTranslations();
   const router = useRouter();
@@ -45,7 +52,8 @@ export default function LoginPage() {
   }
 
   return (
-    <div className={`te-linen relative min-h-screen overflow-hidden ${styles.page}`} data-theme={theme}>
+    <div className={`te-linen relative min-h-screen overflow-hidden ${styles.page}`} data-theme={theme} suppressHydrationWarning>
+      <script dangerouslySetInnerHTML={{ __html: initialThemeScript }} />
       <ModeBanner />
       <div className="flex justify-end gap-2 p-4">
         <ThemeToggle />
@@ -89,7 +97,7 @@ export default function LoginPage() {
             />
           </label>
           {error && (
-            <p role="alert" className="text-sm text-red-700">
+            <p role="alert" className={`text-sm text-red-700 ${styles.validationMessage}`}>
               {error}
             </p>
           )}
@@ -103,7 +111,7 @@ export default function LoginPage() {
         </div>
         </form>
         </LoginRobot>
-        <p className="mt-4 text-xs text-(--te-faint)">{t("login.demoHint")}</p>
+        <p className={`mt-4 text-xs ${styles.demoHint}`}>{t("login.demoHint")}</p>
       </main>
       <div
         aria-hidden="true"
