@@ -7,13 +7,13 @@ import { useSyncExternalStore } from "react";
 // its root element as data-theme; the colours live in styles/fabric.css.
 export type Theme = "light" | "dark";
 
-const KEY = "te-theme";
+export const THEME_STORAGE_KEY = "te-theme";
 const EVENT = "te-theme-change";
 let memory: Theme = "light"; // used when storage is blocked (private window, policy)
 
 function read(): Theme {
   try {
-    const saved = localStorage.getItem(KEY);
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
     if (saved) return saved === "dark" ? "dark" : "light";
   } catch {
     // fall through to the in-memory choice
@@ -30,14 +30,18 @@ function subscribe(onChange: () => void) {
   };
 }
 
-export function useTheme(): Theme {
-  return useSyncExternalStore(subscribe, read, () => "light");
+export function useTheme(getServerSnapshot: () => Theme = defaultTheme): Theme {
+  return useSyncExternalStore(subscribe, read, getServerSnapshot);
+}
+
+function defaultTheme(): Theme {
+  return "light";
 }
 
 function setTheme(next: Theme) {
   memory = next;
   try {
-    localStorage.setItem(KEY, next);
+    localStorage.setItem(THEME_STORAGE_KEY, next);
   } catch {
     // not persisted: the in-memory choice still applies until the page reloads
   }

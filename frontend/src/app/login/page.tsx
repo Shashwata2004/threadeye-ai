@@ -2,23 +2,45 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useRouter, useServerInsertedHTML } from "next/navigation";
+import { useRef, useState, type FormEvent } from "react";
 import { ModeBanner } from "@/components/badges";
 import { ThreadEyeMark } from "@/components/FabricArt";
 import { LanguageToggle, setLocaleCookie } from "@/components/LanguageToggle";
 import { LoginRobot } from "@/components/LoginRobot";
-import { ThemeToggle, useTheme } from "@/components/ThemeToggle";
+import { THEME_STORAGE_KEY, ThemeToggle, useTheme, type Theme } from "@/components/ThemeToggle";
 import { api } from "@/lib/api/client";
 import "@/styles/fabric.css";
 import styles from "./login.module.css";
 
-// Apply the existing ThemeToggle preference before the form paints on a direct visit.
-const initialThemeScript = `try {
-  if (localStorage.getItem("te-theme") === "dark") {
-    document.currentScript.parentElement.dataset.theme = "dark";
+const loginRootId = "threadeye-login";
+
+// Next inserts this script into the initial HTML stream, outside the hydrated login tree.
+const loginThemeBootstrap = `(() => {
+  try {
+    if (localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)}) !== "dark") return;
+  } catch {
+    return;
   }
-} catch {}`;
+  const applyTheme = () => {
+    const root = document.getElementById(${JSON.stringify(loginRootId)});
+    if (!root) return false;
+    root.dataset.theme = "dark";
+    return true;
+  };
+  if (applyTheme()) return;
+  const observer = new MutationObserver(() => {
+    if (applyTheme()) observer.disconnect();
+  });
+  observer.observe(document.documentElement, { childList: true, subtree: true });
+})();`;
+
+function getLoginServerTheme(): Theme {
+  // During hydration, match the login root the browser has already painted.
+  return typeof document !== "undefined" && document.getElementById(loginRootId)?.dataset.theme === "dark"
+    ? "dark"
+    : "light";
+}
 
 export default function LoginPage() {
   const t = useTranslations();
@@ -29,7 +51,14 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const theme = useTheme();
+  const theme = useTheme(getLoginServerTheme);
+  const insertedTheme = useRef(false);
+
+  useServerInsertedHTML(() => {
+    if (insertedTheme.current) return null;
+    insertedTheme.current = true;
+    return <script id="threadeye-login-theme-bootstrap" dangerouslySetInnerHTML={{ __html: loginThemeBootstrap }} />;
+  });
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -53,8 +82,7 @@ export default function LoginPage() {
   }
 
   return (
-    <div className={`te-linen relative min-h-screen overflow-hidden ${styles.page}`} data-theme={theme} suppressHydrationWarning>
-      <script dangerouslySetInnerHTML={{ __html: initialThemeScript }} />
+    <div id={loginRootId} className={`te-linen relative min-h-screen overflow-hidden ${styles.page}`} data-theme={theme}>
       <ModeBanner />
       <div className="flex justify-end gap-2 p-4">
         <ThemeToggle />
