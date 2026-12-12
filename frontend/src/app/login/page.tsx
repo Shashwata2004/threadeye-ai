@@ -11,6 +11,14 @@ import { LoginRobot } from "@/components/LoginRobot";
 import { ThemeToggle, useTheme } from "@/components/ThemeToggle";
 import { api } from "@/lib/api/client";
 import "@/styles/fabric.css";
+import styles from "./login.module.css";
+
+// Apply the existing ThemeToggle preference before the form paints on a direct visit.
+const initialThemeScript = `try {
+  if (localStorage.getItem("te-theme") === "dark") {
+    document.currentScript.parentElement.dataset.theme = "dark";
+  }
+} catch {}`;
 
 export default function LoginPage() {
   const t = useTranslations();
@@ -45,7 +53,8 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="te-linen relative min-h-screen overflow-hidden" data-theme={theme}>
+    <div className={`te-linen relative min-h-screen overflow-hidden ${styles.page}`} data-theme={theme} suppressHydrationWarning>
+      <script dangerouslySetInnerHTML={{ __html: initialThemeScript }} />
       <ModeBanner />
       <div className="flex justify-end gap-2 p-4">
         <ThemeToggle />
@@ -105,7 +114,7 @@ export default function LoginPage() {
             </div>
           </div>
           {error && (
-            <p role="alert" className="text-sm text-red-700">
+            <p role="alert" className={`text-sm text-red-700 ${styles.validationMessage}`}>
               {error}
             </p>
           )}
@@ -119,12 +128,11 @@ export default function LoginPage() {
         </div>
         </form>
         </LoginRobot>
-        <p className="mt-4 text-xs text-(--te-faint)">{t("login.demoHint")}</p>
+        <p className={`mt-4 text-xs ${styles.demoHint}`}>{t("login.demoHint")}</p>
       </main>
-      {/* Background drawing, centred at the bottom of the screen under the login box. Decorative. */}
       <div
         aria-hidden="true"
-        className="te-sketch-login pointer-events-none absolute bottom-0 left-1/2 h-[max(240px,calc(100vh-43rem))] w-full max-w-[860px] -translate-x-1/2 bg-contain bg-bottom bg-no-repeat opacity-35"
+        className={`te-sketch-login pointer-events-none bg-contain bg-bottom bg-no-repeat opacity-35 ${styles.factoryIllustration}`}
       />
     </div>
   );
