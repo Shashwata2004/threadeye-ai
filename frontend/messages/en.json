@@ -80,6 +80,11 @@
     "realModelBanner": "REAL AI: ThreadEye's trained detector · the camera video comes from the simulator"
   },
   "nav": {
+    "navigation": "Application navigation",
+    "collapse": "Collapse navigation",
+    "expand": "Expand navigation",
+    "open": "Open navigation",
+    "close": "Close navigation",
     "dashboard": "Dashboard",
     "lots": "Deliveries & rolls",
     "inspect": "Inspect a roll",
@@ -279,6 +284,8 @@
     "open": "Open inspections",
     "recent": "Recent inspections",
     "none": "None yet.",
+    "listLoading": "Loading inspections…",
+    "listError": "Could not load the inspection list: {detail}",
     "continue": "Continue",
     "view": "View",
     "readOnly": "You can view inspections. Running one needs the Inspector or QC Supervisor role.",

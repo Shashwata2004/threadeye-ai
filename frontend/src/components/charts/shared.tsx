@@ -5,11 +5,13 @@ import { useBi } from "@/components/screenKit";
 
 export function useChartColors() {
   const dark = useTheme() === "dark";
+  // Chart libraries paint to canvas/SVG and cannot read CSS variables, so these literals mirror
+  // the AppShell tokens (--app-text, --app-muted, --app-line, --app-surface in AppShell.module.css).
   return {
-    text: dark ? "#efe6d6" : "#1f2a37",
-    muted: dark ? "#bcae98" : "#5b5446",
-    grid: dark ? "#4e4436" : "#d6c8ad",
-    background: dark ? "#27221c" : "#f5f0e6",
+    text: dark ? "#f1f3e9" : "#132d42",
+    muted: dark ? "#c2d0d8" : "#46566a",
+    grid: dark ? "#3a5664" : "#d6ccba",
+    background: dark ? "#182f3f" : "#fffcf5",
     teal: dark ? "#2dd4bf" : "#0f766e",
     amber: dark ? "#fbbf24" : "#b45309",
     red: dark ? "#f87171" : "#b91c1c",

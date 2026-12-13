@@ -4,10 +4,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { ModeBanner } from "@/components/badges";
 import { Notifications } from "@/components/Notifications";
-import { ThreadSpool } from "@/components/FabricArt";
+import { BrandLink } from "@/components/BrandLink";
+import { HomeIcon } from "@/components/home/HomeIcon";
 import { LanguageToggle } from "@/components/LanguageToggle";
 import { ThemeToggle, useTheme } from "@/components/ThemeToggle";
 import { api, hasPerm } from "@/lib/api/client";
@@ -16,6 +17,7 @@ import { canOpenPage, pageAccess } from "@/lib/pageAccess";
 import { PermissionNotice } from "@/components/PermissionNotice";
 import { PageHeader, screenRoot } from "@/components/screenKit";
 import "@/styles/fabric.css";
+import styles from "./AppShell.module.css";
 
 // Navigation follows server-side permissions (from /auth/me). Hiding a link is only UX:
 // the API enforces every permission itself.
@@ -33,6 +35,18 @@ const NAV: { href: string; key: string; perm: string | string[] }[] = [
 ];
 // Restricted links stay discoverable; opening one explains the missing permission.
 const OPEN_TO_ALL = new Set(["benchmark", "suppliers", "audit", "admin"]);
+const NAV_ICONS: Record<string, ComponentProps<typeof HomeIcon>["name"]> = {
+  dashboard: "dashboard", lots: "receiving", inspect: "inspection", cutting: "cutting",
+  verification: "decision", benchmark: "quality", suppliers: "scoring", audit: "evidence",
+  admin: "correction", about: "info",
+};
+
+function MenuIcon({ close = false }: { close?: boolean }) {
+  return <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
+    strokeWidth="1.8" strokeLinecap="round" className={styles.icon}>
+    <path d={close ? "m6 6 12 12M18 6 6 18" : "M4 6h16M4 12h16M4 18h16"}/>
+  </svg>;
+}
 
 export function AppShell({ children }: { children: ReactNode }) {
   const t = useTranslations();
@@ -41,6 +55,20 @@ export function AppShell({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const { data: me, isLoading } = useMe();
   const theme = useTheme();
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const drawer = useRef<HTMLDialogElement>(null);
+  const mobileToggle = useRef<HTMLButtonElement>(null);
+  const desktopToggle = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const desktop = window.matchMedia("(min-width: 48rem)");
+    function dismissOnDesktop(event: MediaQueryListEvent) {
+      if (event.matches) drawer.current?.close();
+    }
+    desktop.addEventListener("change", dismissOnDesktop);
+    return () => desktop.removeEventListener("change", dismissOnDesktop);
+  }, []);
 
   useEffect(() => {
     if (!isLoading && me === null) router.replace("/login");
@@ -72,16 +100,46 @@ export function AppShell({ children }: { children: ReactNode }) {
   const canSeeDeliveryDecisions = hasPerm(me, "claims.write");
   const canSeeWorkflow = hasPerm(me, "workflow.notifications.read");
 
+  function navItems(compact = false, mobile = false) {
+    return <ul className={styles.navItems}>{items.map((n) => {
+      const active = pathname === n.href || (n.href !== "/dashboard" && pathname.startsWith(`${n.href}/`));
+      const label = t(`nav.${n.key}`);
+      return (
+        <li key={n.href}>
+          <Link href={n.href} aria-current={active ? "page" : undefined} aria-label={label}
+            className={styles.navLink} title={compact ? label : undefined}
+            prefetch={mobile ? false : undefined} onNavigate={mobile ? () => drawer.current?.close() : undefined}>
+            <HomeIcon name={NAV_ICONS[n.key]} className={styles.icon} />
+            <span className={styles.navLabel}>{label}</span>
+          </Link>
+        </li>
+      );
+    })}</ul>;
+  }
+
   return (
-    <div className="te-linen min-h-screen" data-theme={theme}>
+    <div className={`te-linen min-h-screen ${styles.shell}`} data-theme={theme}>
       <ModeBanner />
-      <header className="te-header flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-        <div className="flex items-baseline gap-3">
-          <span className="te-serif text-xl font-bold text-brand-navy">{t("app.name")}</span>
-          <span className="hidden text-sm text-(--te-faint) sm:inline">{t("app.tagline")}</span>
+      <header className={styles.header}>
+        <div className={styles.leading}>
+          <BrandLink name={t("app.name")} homeLabel={t("home.start")} />
+          <button ref={desktopToggle} type="button" className={`${styles.menu} ${styles.desktopToggle}`}
+            aria-controls="desktop-navigation" aria-expanded={!collapsed}
+            aria-label={t(collapsed ? "nav.expand" : "nav.collapse")}
+            onClick={() => setCollapsed(!collapsed)}>
+            <MenuIcon />
+          </button>
+          <button ref={mobileToggle} type="button" className={`${styles.menu} ${styles.mobileToggle}`}
+            aria-controls="mobile-navigation" aria-expanded={mobileOpen}
+            aria-label={t("nav.open")} onClick={() => {
+              drawer.current?.showModal();
+              setMobileOpen(true);
+            }}>
+            <MenuIcon />
+          </button>
         </div>
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-          <span className="text-sm text-(--te-ink-soft)" data-testid="current-user">
+        <div className={styles.controls}>
+          <span className={styles.account} data-testid="current-user">
             {me.display_name} · {t(`roles.${me.role}`)}
           </span>
           {(canSeeReceipts || canSeeDeliveryDecisions || canSeeWorkflow) && (
@@ -93,39 +151,43 @@ export function AppShell({ children }: { children: ReactNode }) {
           <button
             type="button"
             onClick={logout}
-            className="te-btn rounded-md px-3 py-1 text-sm"
+            className={styles.logout}
           >
             {t("nav.logout")}
           </button>
         </div>
       </header>
-      <div className="flex flex-col sm:flex-row">
-        <nav aria-label="main" className="te-denim flex flex-col justify-between sm:min-h-[calc(100vh-7rem)] sm:w-56">
-          <ul className="flex gap-1 overflow-x-auto p-2 sm:flex-col">
-            {items.map((n) => {
-              const active = n.href === "/dashboard" ? pathname === "/dashboard" : pathname.startsWith(n.href);
-              return (
-                <li key={n.href}>
-                  <Link
-                    href={n.href}
-                    aria-current={active ? "page" : undefined}
-                    className="te-nav-link block whitespace-nowrap rounded-md px-3 py-2 text-sm"
-                  >
-                    {t(`nav.${n.key}`)}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-          <ThreadSpool className="hidden h-24 w-20 self-start p-2 drop-shadow-lg sm:block" />
+      <div className={styles.layout} data-collapsed={collapsed}>
+        <nav id="desktop-navigation" aria-label="main" aria-labelledby="desktop-navigation-label" className={styles.sidebar}>
+          <span id="desktop-navigation-label" className="sr-only">{t("nav.navigation")}</span>
+          {navItems(collapsed)}
         </nav>
-        <main className="min-w-0 flex-1 p-4 sm:p-6">{allowed ? children :
+        <main className={styles.main}>{allowed ? children :
           <div className={`${screenRoot} space-y-4`}>
             <PageHeader title={t(`nav.${access?.key ?? "about"}`)} subtitle="" sample={false}/>
             <PermissionNotice/>
           </div>}
         </main>
       </div>
+      <dialog id="mobile-navigation" aria-labelledby="mobile-navigation-label" ref={drawer}
+        className={styles.drawer} onClose={() => {
+          setMobileOpen(false);
+          if (mobileToggle.current?.getClientRects().length) mobileToggle.current.focus();
+          else desktopToggle.current?.focus();
+        }} onClick={(event) => {
+          if (event.target === event.currentTarget) drawer.current?.close();
+        }}>
+        <div className={styles.drawerPanel}>
+          <div className={styles.drawerHeading}>
+            <h2 id="mobile-navigation-label">{t("nav.navigation")}</h2>
+            <button type="button" className={styles.menu} aria-label={t("nav.close")}
+              onClick={() => drawer.current?.close()}>
+              <MenuIcon close />
+            </button>
+          </div>
+          <nav aria-labelledby="mobile-navigation-label">{navItems(false, true)}</nav>
+        </div>
+      </dialog>
     </div>
   );
 }

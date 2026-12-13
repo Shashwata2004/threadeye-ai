@@ -1,4 +1,7 @@
 const paths = {
+  dashboard: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+  cutting: "m9 9 12 12M9 15 21 3M9 9a3.5 3.5 0 1 1-5-5 3.5 3.5 0 0 1 5 5Zm0 6a3.5 3.5 0 1 0-5 5 3.5 3.5 0 0 0 5-5Z",
+  info: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 11v6m0-10h.01",
   receiving: "M2 5h13v12H2z M15 9h4l3 4v4h-7 M15 13h7 M8 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm12 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z",
   registration: "M3 5v14m3-14v9m3-9v9m3-9v14m3-14v9m3-9v9m3-9v14m-15 0h3m6 0h3",
   qr: "M3 3h6v6H3z M15 3h6v6h-6z M3 15h6v6H3z M15 15h3v3h3v3h-6v-3m6-6v3m-9-3v3m0 6v-3m-9-6h3m3 0h3m0-9v3m-6 0h.01m12 0h.01m-12 12h.01",

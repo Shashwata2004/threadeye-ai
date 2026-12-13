@@ -93,14 +93,14 @@ export const inputCls =
   "w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800 focus:border-brand-teal focus:outline-none focus:ring-1 focus:ring-brand-teal disabled:bg-slate-100 disabled:text-slate-400";
 
 export const primaryBtn =
-  "inline-flex items-center justify-center gap-2 rounded-md bg-brand-teal px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50";
+  "te-operation-button te-operation-primary inline-flex items-center justify-center gap-2 rounded-md bg-brand-teal px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50";
 
 export const ghostBtn =
-  "inline-flex items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50";
+  "te-operation-button inline-flex items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50";
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <label className="block text-sm">
+    <label className="block min-w-0 text-sm">
       <span className="mb-1 block font-medium text-slate-700">{label}</span>
       {children}
     </label>
@@ -117,7 +117,7 @@ export function Pill({ tone, children }: { tone: "emerald" | "amber" | "red" | "
     navy: "bg-brand-navy/10 text-brand-navy ring-brand-navy/20",
   } as const;
   return (
-    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ${tones[tone]}`}>
+    <span className={`inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ring-1 [overflow-wrap:anywhere] ${tones[tone]}`}>
       {children}
     </span>
   );

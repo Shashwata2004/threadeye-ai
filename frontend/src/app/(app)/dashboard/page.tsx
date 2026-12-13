@@ -3,14 +3,36 @@
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { useMe, useSystemStatus, useProviders } from "@/lib/api/hooks";
 import { hasPerm } from "@/lib/api/client";
 import { request, type Dashboard } from "@/lib/api/operations";
-import { Card, CardTitle, KpiCard, PageHeader, inputCls, screenRoot, useBi } from "@/components/screenKit";
+import { Card, CardTitle, useBi } from "@/components/screenKit";
 import { ProviderBadge, SampleBadge } from "@/components/badges";
+import { HomeIcon } from "@/components/home/HomeIcon";
+import styles from "./dashboard.module.css";
 
 const VerdictDonut = dynamic(() => import("@/components/charts/VerdictDonut"), { ssr: false });
+
+function Metric({ label, value, icon, tone, note }: {
+  label: string;
+  value: ReactNode;
+  icon: ComponentProps<typeof HomeIcon>["name"];
+  tone: "teal" | "navy" | "amber";
+  note?: string;
+}) {
+  return <div className={styles.metric}>
+    <span className={styles.metricIcon} data-tone={tone}><HomeIcon name={icon}/></span>
+    <p className={styles.metricLabel}>{label}</p>
+    <div className={styles.metricValue}>{value}</div>
+    {note && <p className={styles.note}>{note}</p>}
+  </div>;
+}
+
+function Counts({ counts }: { counts: Record<string, number> }) {
+  return <dl className={styles.rows}>{Object.entries(counts).map(([name, count]) =>
+    <div key={name}><dt>{name}</dt><dd>{count}</dd></div>)}</dl>;
+}
 
 export default function DashboardPage() {
   const bi = useBi();
@@ -41,35 +63,37 @@ export default function DashboardPage() {
   const failed = verification.some((v) => v.passed === false || v.status === "failed");
   const running = verification.some((v) => v.status === "running" || v.status === "queued");
   const checked = verification.length && !failed && !running;
-  return <div className={`${screenRoot} space-y-5`}>
-    <PageHeader title={bi("Dashboard", "ড্যাশবোর্ড")} sample={false}
-      subtitle={`${bi("Inspection date (Dhaka)", "পরীক্ষার তারিখ (ঢাকা)")} · ${dateLabel} · ${me?.display_name ?? ""}`}/>
+  return <div className={styles.page}>
+    <header className={styles.heading}>
+      <h1>{bi("Dashboard", "ড্যাশবোর্ড")}</h1>
+      <p>{bi("Inspection date (Dhaka)", "পরীক্ষার তারিখ (ঢাকা)")} · {dateLabel} · {me?.display_name}</p>
+    </header>
     {enabled && <>
-      {query.isError && <p role="alert" className="text-red-600">{bi("Dashboard could not be loaded.", "হিসাব আনা যায়নি।")}</p>}
-      <Card><div className="grid gap-3 sm:grid-cols-3">
-        <div className="space-y-1">
-          <label htmlFor="inspection-date" className="text-sm">{bi("Date", "তারিখ")}</label>
-          <div className="flex flex-wrap items-center gap-2">
-            <input id="inspection-date" type="date" className={`${inputCls} min-w-0`} value={day || (allDates ? "" : today ?? "")} max={today}
+      {query.isError && <p role="alert" className={styles.notice} data-tone="red">{bi("Dashboard could not be loaded.", "হিসাব আনা যায়নি।")}</p>}
+      <Card className={styles.panel}><div className={styles.filters}>
+        <div className={`${styles.field} ${styles.dateField}`}>
+          <label htmlFor="inspection-date">{bi("Date", "তারিখ")}</label>
+          <div className={styles.dateControls}>
+            <input id="inspection-date" type="date" value={day || (allDates ? "" : today ?? "")} max={today}
               onChange={event => {
                 if (event.target.validity.valid) setDateSelection(event.target.value);
               }}/>
-            <button type="button" className="te-btn shrink-0 rounded-md px-3 py-2 text-sm" disabled={!today}
+            <button type="button" disabled={!today}
               aria-pressed={!allDates && !!today && (!day || day === today)}
               onClick={() => setDateSelection(today ?? "")}>
               {bi("Today", "আজ")}
             </button>
-            <button type="button" className="te-btn shrink-0 rounded-md px-3 py-2 text-sm"
+            <button type="button"
               aria-pressed={allDates} onClick={() => setDateSelection("all")}>
               {bi("All time", "সব সময়")}
             </button>
-            {day && <button type="button" className="te-btn shrink-0 rounded-md px-3 py-2 text-sm" onClick={() => setDateSelection("")}>
+            {day && <button type="button" onClick={() => setDateSelection("")}>
               {bi("Clear date", "তারিখ সরান")}
             </button>}
           </div>
         </div>
-        <label className="space-y-1 text-sm"><span>{bi("Mill", "মিল")}</span>
-          <select className={inputCls} value={mill} disabled={!options} onChange={event => {
+        <div className={styles.field}><label htmlFor="inspection-mill">{bi("Mill", "মিল")}</label>
+          <select id="inspection-mill" value={mill} disabled={!options} onChange={event => {
             const selected = event.target.value;
             setMill(selected);
             if (selected && lots.some(item => item.id === lot && item.mill_id !== selected)) setLot("");
@@ -77,63 +101,67 @@ export default function DashboardPage() {
             <option value="">{bi("All mills", "সব মিল")}</option>
             {(options?.mills ?? []).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
-        </label>
-        <label className="space-y-1 text-sm"><span>{bi("Challan", "চালান")}</span>
-          <select className={inputCls} value={lot} disabled={!options} onChange={event => setLot(event.target.value)}>
+        </div>
+        <div className={styles.field}><label htmlFor="inspection-lot">{bi("Challan", "চালান")}</label>
+          <select id="inspection-lot" value={lot} disabled={!options} onChange={event => setLot(event.target.value)}>
             <option value="">{bi("All challans", "সব চালান")}</option>
             {lots.filter(item => !mill || item.mill_id === mill).map(item =>
               <option key={item.id} value={item.id}>{item.challan} · {item.mill}</option>)}
           </select>
-        </label>
+        </div>
       </div></Card>
-      <p className="text-sm text-slate-500">{allDates
+      <p className={styles.note}>{allDates
         ? bi("Counting the latest finalized inspection per roll across all dates.", "সব তারিখ মিলিয়ে প্রতি রোলের সর্বশেষ চূড়ান্ত পরীক্ষার হিসাব।")
         : bi("Counting the latest finalized inspection per roll on the displayed date.", "দেখানো তারিখে প্রতি রোলের সর্বশেষ চূড়ান্ত পরীক্ষার হিসাব।")}</p>
-      {!!data?.simulated_rolls && <p className="flex items-center gap-2 text-sm"><SampleBadge/>{bi(
+      {!!data?.simulated_rolls && <p className={styles.disclosure}><SampleBadge/>{bi(
         `${data.simulated_rolls} rolls used simulated video; these are not factory impact measurements.`,
         `${data.simulated_rolls}টি রোলে ভিডিও সিমুলেটেড; এগুলো কারখানার impact-এর মাপ নয়।`)}</p>}
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-testid="kpi-tiles">
-        <KpiCard label={bi("Rolls inspected", "পরীক্ষিত রোল")} value={data?.rolls ?? "—"}/>
-        <KpiCard label="PASS / BORDERLINE / FAIL" value={data ?
-          `${data.verdicts.PASS ?? 0} / ${data.verdicts.BORDERLINE ?? 0} / ${data.verdicts.FAIL ?? 0}` : "—"}/>
-        <KpiCard label={bi("Average points / 100 sq yd", "প্রতি ১০০ বর্গগজে গড় পয়েন্ট")} value={data?.avg_per_100?.toFixed(2) ?? "—"}/>
-        <KpiCard label={bi("Average coverage", "গড় কভারেজ")} value={data?.coverage_pct == null ? "—" : `${data.coverage_pct}%`}/>
-        <KpiCard label={bi("Rejected share of reviewed AI flags", "পর্যালোচিত AI সতর্কতার বাতিল অংশ")}
+      <section className={styles.metrics} data-testid="kpi-tiles">
+        <Metric icon="inspection" tone="teal" label={bi("Rolls inspected", "পরীক্ষিত রোল")} value={data?.rolls ?? "—"}/>
+        <Metric icon="decision" tone="teal" label="PASS / BORDERLINE / FAIL" value={data ?
+          <ul className={styles.verdicts}>
+            <li data-tone="teal"><span className="sr-only">PASS </span>{data.verdicts.PASS ?? 0}</li>
+            <li data-tone="amber"><span className="sr-only">BORDERLINE </span>{data.verdicts.BORDERLINE ?? 0}</li>
+            <li data-tone="red"><span className="sr-only">FAIL </span>{data.verdicts.FAIL ?? 0}</li>
+          </ul> : "—"}/>
+        <Metric icon="scoring" tone="navy" label={bi("Average points / 100 sq yd", "প্রতি ১০০ বর্গগজে গড় পয়েন্ট")} value={data?.avg_per_100?.toFixed(2) ?? "—"}/>
+        <Metric icon="consistency" tone="teal" label={bi("Average coverage", "গড় কভারেজ")} value={data?.coverage_pct == null ? "—" : `${data.coverage_pct}%`}/>
+        <Metric icon="correction" tone="amber" label={bi("Rejected share of reviewed AI flags", "পর্যালোচিত AI সতর্কতার বাতিল অংশ")}
           value={data?.false_alarm_share == null ? "—" : `${(data.false_alarm_share * 100).toFixed(1)}%`}
-          sub={bi(`${data?.reviewed_detections ?? 0} reviewed flags; not test-set false-positive rate`,
+          note={bi(`${data?.reviewed_detections ?? 0} reviewed flags; not test-set false-positive rate`,
             `${data?.reviewed_detections ?? 0}টি পর্যালোচিত সতর্কতা; test-set false-positive rate নয়`)}/>
       </section>
-      {data && <Card><CardTitle>{bi("Roll verdict distribution", "রোলের ফলাফলের অনুপাত")}</CardTitle>
+      {data && <Card className={styles.panel}><CardTitle>{bi("Roll verdict distribution", "রোলের ফলাফলের অনুপাত")}</CardTitle>
         {data.rolls ? <VerdictDonut verdicts={data.verdicts}/> :
           <p className="text-sm">{bi("No finalized inspections match these filters.", "এই ফিল্টারে কোনো চূড়ান্ত পরীক্ষা পাওয়া যায়নি।")}</p>}
       </Card>}
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card><CardTitle>{day ? bi("Verification on selected date", "বাছাই করা দিনের যাচাই") : bi("Today's verification", "আজকের যাচাই")}</CardTitle>
-          <p data-testid="verification-status" className={failed ? "text-red-600" : checked ? "text-emerald-600" : "text-brand-amber"}>
+      <div className={styles.panelPair}>
+        <Card className={styles.panel}><CardTitle>{day ? bi("Verification on selected date", "বাছাই করা দিনের যাচাই") : bi("Today's verification", "আজকের যাচাই")}</CardTitle>
+          <p data-testid="verification-status" className={styles.status} data-tone={failed ? "red" : checked ? "teal" : "amber"}>
             {failed ? bi("RED: check failed", "লাল: যাচাইয়ে সমস্যা") : checked ? bi("GREEN: checked machines passed", "সবুজ: যাচাই করা মেশিন উত্তীর্ণ") :
               running ? bi("Checks are running", "যাচাই চলছে") : bi("AMBER: no check on this date", "হলুদ: এই দিনে যাচাই হয়নি")}</p>
-          <Link href="/verification" className="text-brand-teal underline">{bi("Open verification", "যাচাই খুলুন")}</Link>
+          <Link href="/verification" className={styles.panelLink}>{bi("Open verification", "যাচাই খুলুন")}</Link>
         </Card>
-        <Card><CardTitle>{bi("Confirmed defects", "নিশ্চিত ত্রুটি")}</CardTitle>
-          {Object.entries(data?.defect_mix ?? {}).map(([name, n]) => <p key={name}>{name}: {n}</p>)}
+        <Card className={styles.panel}><CardTitle>{bi("Confirmed defects", "নিশ্চিত ত্রুটি")}</CardTitle>
+          <Counts counts={data?.defect_mix ?? {}}/>
           {data && !Object.keys(data.defect_mix).length && <p>{bi("No confirmed defects for this selection.", "এই ফিল্টারে নিশ্চিত ত্রুটি নেই।")}</p>}
         </Card>
       </div>
-      <div className="grid gap-4 sm:grid-cols-2">{[
+      <div className={styles.panelPair}>{([
         [bi("By machine", "মেশিন অনুযায়ী"), data?.by_machine],
         [bi("By mill", "মিল অনুযায়ী"), data?.by_supplier],
-      ].map(([label, counts], index) => <Card key={index}><CardTitle>{String(label)}</CardTitle>
-        {Object.entries((counts ?? {}) as Record<string, number>).map(([name, n]) => <p key={name}>{name}: {n}</p>)}
+      ] as const).map(([label, counts]) => <Card key={label} className={styles.panel}><CardTitle>{label}</CardTitle>
+        <Counts counts={counts ?? {}}/>
       </Card>)}</div>
-      <Card><CardTitle>{bi("Open inspections", "অসমাপ্ত পরীক্ষা")}</CardTitle>
-        {data?.active.map((row) => <p key={row.id}><Link className="text-brand-teal underline" href={`/inspect/${row.id}`}>
+      <Card className={styles.panel}><CardTitle>{bi("Open inspections", "অসমাপ্ত পরীক্ষা")}</CardTitle>
+        {data?.active.map((row) => <p key={row.id}><Link className={styles.panelLink} href={`/inspect/${row.id}`}>
           {row.id.slice(0, 8)} · {row.status}</Link></p>)}
         {data && !data.active.length && <p>{bi("No open inspections.", "অসমাপ্ত পরীক্ষা নেই।")}</p>}
       </Card>
     </>}
-    <Card><CardTitle>{bi("System", "সিস্টেম")}</CardTitle>
+    <Card className={styles.panel}><CardTitle>{bi("System", "সিস্টেম")}</CardTitle>
       <div data-testid="system-status">{bi("Database", "ডাটাবেজ")}: {status?.db ?? "—"} · {bi("Worker", "ওয়ার্কার")}: {status?.worker.alive ? bi("Online", "চালু") : bi("Not connected", "সংযুক্ত নেই")}</div>
-      {providers?.filter((p) => p.active).map((p) => <ProviderBadge key={p.provider_id} name={p.display_name} simulated={p.is_simulated}/>)}
+      <div className={styles.providers}>{providers?.filter((p) => p.active).map((p) => <ProviderBadge key={p.provider_id} name={p.display_name} simulated={p.is_simulated}/>)}</div>
     </Card>
   </div>;
 }
