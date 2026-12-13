@@ -12,6 +12,7 @@ from threadeye.api.schemas.common import ApiModel
 
 RollStatus = Literal["registered", "in_inspection", "inspected", "on_hold", "released", "returned"]
 LotVerdict = Literal["PENDING_SAMPLE", "ACCEPT", "HOLD_INSPECT_ALL", "ACCEPT_WITH_REJECTS", "REJECT"]
+LotDecision = Literal["ACCEPT", "ACCEPT_WITH_REJECTS", "REJECT", "INSPECT_ALL"]
 
 
 class NamedRef(ApiModel):
@@ -87,6 +88,9 @@ class LotOut(ApiModel):
     sampling_pct: float
     status: str
     lot_verdict: LotVerdict | None
+    decision: LotDecision | None = Field(
+        default=None, description="Recorded challan decision or full inspection instruction."
+    )
     rolls_registered: int
     is_sample_data: bool
     created_at: datetime
@@ -162,9 +166,6 @@ class RegistrationSuggestions(ApiModel):
     dye_lot: list[str]
     declared_length_yd: list[float]
     declared_width_in: list[float]
-
-
-LotDecision = Literal["ACCEPT", "ACCEPT_WITH_REJECTS", "REJECT", "INSPECT_ALL"]
 
 
 class LotRollVerdict(ApiModel):

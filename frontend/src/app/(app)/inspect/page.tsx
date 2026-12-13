@@ -4,12 +4,28 @@ import { useTranslations } from "next-intl";
 import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { Button, Field, inputClass } from "@/components/form";
 import { ApiError, api, hasPerm, idempotencyKey, type InspectionListItem } from "@/lib/api/client";
 import { errorDetail, useInspections, useLotRolls, useLots, useMachines, useMe } from "@/lib/api/hooks";
 import { useBi } from "@/components/screenKit";
 import styles from "./inspect.module.css";
+
+const decisionColors = {
+  ACCEPT: "te-lot-verdict--accept",
+  ACCEPT_WITH_REJECTS: "te-lot-verdict--review",
+  REJECT: "te-lot-verdict--reject",
+  INSPECT_ALL: "te-lot-verdict--hold",
+};
+
+const subscribeSelectSupport = () => () => {};
+const supportsRichSelect = () => CSS.supports("appearance", "base-select") && CSS.supports("selector(::picker(select))");
+const renderNativeSelect = () => false;
+
+function escapeSelectText(value: string) {
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+}
 
 const verdictTones = { ACCEPT: "positive", ACCEPT_WITH_CLAIM: "caution", REJECT: "negative" } as const;
 const cuttingTones = { draft: "caution", approved: "positive", acknowledged: "positive",
@@ -94,6 +110,7 @@ export default function InspectPage() {
   const queryClient = useQueryClient();
   const rollCodeInput = useRef<HTMLInputElement>(null);
   const { data: me } = useMe();
+  const richSelect = useSyncExternalStore(subscribeSelectSupport, supportsRichSelect, renderNativeSelect);
   const canRun = hasPerm(me, "inspections.run");
   const { data: machines } = useMachines();
   const open = useInspections({ open_only: true });
@@ -101,7 +118,7 @@ export default function InspectPage() {
 
   const [rollCode, setRollCode] = useState("");
   const [lotId, setLotId] = useState("");
-  const { data: lots, error: lotsError } = useLots(canRun);
+  const { data: lots, error: lotsError, refetch: refreshLots } = useLots(canRun);
   const { data: lotRolls, error: rollsError } = useLotRolls(lotId);
   const [machineChoice, setMachineId] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -145,6 +162,24 @@ export default function InspectPage() {
   const machineId = machineChoice || machines?.[0]?.id || "";
   const chosenRollCode = lotId ? lotRolls?.find((roll) => roll.roll_code === rollCode)?.roll_code : rollCode.trim();
   const selectionError = lotsError ?? rollsError;
+  const emptyChallan = t(lotsError ? "inspect.challansUnavailable" : !lots ? "inspect.loadingRoll" :
+    lots.length ? "inspect.chooseChallan" : "inspect.noChallans");
+  const challanOptions = lots?.map(lot => ({
+    id: lot.id,
+    label: `${lot.challan_no} · ${lot.supplier.name} · `,
+    decision: lot.decision ? t(`lotVerdict.decisions.${lot.decision}`) : t("inspect.challanDecisionPending"),
+    decisionClass: lot.decision ? decisionColors[lot.decision] : "",
+  })) ?? [];
+  // React's nesting validation still treats select options as text-only. Render the
+  // browser's richer option markup after hydration, with every data value escaped.
+  const challanMarkup = richSelect ? {
+    __html: '<button type="button"><selectedcontent></selectedcontent></button>' +
+      `<option value="">${escapeSelectText(emptyChallan)}</option>` +
+      challanOptions.map(({id, label, decision, decisionClass}) =>
+        `<option value="${escapeSelectText(id)}">${escapeSelectText(label)}` +
+        `<span class="${styles.decision} ${decisionClass}">${escapeSelectText(decision)}</span></option>`,
+      ).join(""),
+  } : undefined;
 
   async function load(e: FormEvent) {
     e.preventDefault();
@@ -194,19 +229,22 @@ export default function InspectPage() {
             <select
               value={lotId}
               disabled={busy || !!abortingId || !lots?.length}
+              onFocus={() => void refreshLots()}
               onChange={(e) => {
                 setLotId(e.target.value);
                 setRollCode("");
                 setError(null);
               }}
-              className={inputClass}
+              className={`${inputClass}${richSelect ? ` ${styles.challan}` : ""}`}
               data-testid="inspection-challan"
+              dangerouslySetInnerHTML={challanMarkup}
             >
-              <option value="">{t(lotsError ? "inspect.challansUnavailable" : !lots ? "inspect.loadingRoll" :
-                lots.length ? "inspect.chooseChallan" : "inspect.noChallans")}</option>
-              {lots?.map((lot) => (
-                <option key={lot.id} value={lot.id}>{lot.challan_no} · {lot.supplier.name}</option>
-              ))}
+              {richSelect ? undefined : <>
+                <option value="">{emptyChallan}</option>
+                {challanOptions.map(({id, label, decision}) => (
+                  <option key={id} value={id}>{label + decision}</option>
+                ))}
+              </>}
             </select>
           </Field>
           {lotId && (

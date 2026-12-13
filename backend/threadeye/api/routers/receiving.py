@@ -96,6 +96,7 @@ def _lot_out(db: Session, lot: Lot) -> LotOut:
         sampling_pct=lot.sampling_pct,
         status=lot.status,
         lot_verdict=lot.lot_verdict,
+        decision=lot.decision,
         rolls_registered=svc.roll_count(db, lot.id),
         is_sample_data=lot.is_sample_data,
         created_at=lot.created_at,

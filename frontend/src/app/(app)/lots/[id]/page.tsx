@@ -56,6 +56,7 @@ function LotVerdictCard({ lotId, verdict: v, canDecide, canClaim }: {
       queryClient.setQueryData(["lot-verdict", lotId], data);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["lot", lotId] }),
+        queryClient.invalidateQueries({ queryKey: ["lots"] }),
         queryClient.invalidateQueries({ queryKey: ["scorecards"] }),
       ]);
       setDecision("");

@@ -7295,6 +7295,24 @@
             ],
             "title": "Lot Verdict"
           },
+          "decision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ACCEPT",
+                  "ACCEPT_WITH_REJECTS",
+                  "REJECT",
+                  "INSPECT_ALL"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision",
+            "description": "Recorded challan decision or full inspection instruction."
+          },
           "rolls_registered": {
             "type": "integer",
             "title": "Rolls Registered"

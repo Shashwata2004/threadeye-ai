@@ -65,6 +65,7 @@ def test_lot_verdict_follows_the_rolls_and_a_supervisor_decides(client: TestClie
     # Nothing inspected yet: the sample is pending and no decision can be taken.
     login(client, "supervisor")
     v = client.get(f"/api/v1/lots/{lot_id}/verdict").json()
+    assert client.get(f"/api/v1/lots/{lot_id}").json()["decision"] is None
     assert (v["status"], v["required_sample"], v["inspected"], v["total_rolls"]) == ("PENDING_SAMPLE", 1, 0, 2)
     early = client.post(f"/api/v1/lots/{lot_id}/decision", json={"decision": "ACCEPT", "reason": "looks fine"})
     assert early.status_code == 409
@@ -92,6 +93,7 @@ def test_lot_verdict_follows_the_rolls_and_a_supervisor_decides(client: TestClie
     instruction = client.post(url, json={"decision": "INSPECT_ALL", "reason": "review every roll"})
     assert instruction.status_code == 200
     assert instruction.json()["decision"]["decision"] == "INSPECT_ALL"
+    assert client.get(f"/api/v1/lots/{lot_id}").json()["decision"] == "INSPECT_ALL"
     second_id = _inspect_to_verdict(client, codes[1])
     login(client, "supervisor")
     assert client.post(url, json=acceptance).status_code == 409  # Automatic verdict alone is insufficient.
@@ -119,6 +121,10 @@ def test_lot_verdict_follows_the_rolls_and_a_supervisor_decides(client: TestClie
     with get_sessionmaker()() as db:
         entries = list(db.scalars(select(AuditLog).where(AuditLog.action == "lot.decision")))
         assert len(entries) == 2  # The inspect-all instruction and one final disposition.
+    for viewer in ("inspector", "supervisor", "admin"):
+        login(client, viewer)
+        (selected,) = client.get("/api/v1/lots").json()
+        assert selected["id"] == lot_id and selected["decision"] == "ACCEPT"
 
 
 def test_supervisor_can_record_missing_roll_decision_after_legacy_lot_acceptance(client: TestClient) -> None:

@@ -2589,6 +2589,11 @@ export interface components {
             status: string;
             /** Lot Verdict */
             lot_verdict: ("PENDING_SAMPLE" | "ACCEPT" | "HOLD_INSPECT_ALL" | "ACCEPT_WITH_REJECTS" | "REJECT") | null;
+            /**
+             * Decision
+             * @description Recorded challan decision or full inspection instruction.
+             */
+            decision?: ("ACCEPT" | "ACCEPT_WITH_REJECTS" | "REJECT" | "INSPECT_ALL") | null;
             /** Rolls Registered */
             rolls_registered: number;
             /** Is Sample Data */

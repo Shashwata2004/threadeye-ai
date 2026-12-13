@@ -228,6 +228,39 @@ test.describe("Receiving handoff", () => {
     });
   }
 
+  for (const [locale, labels] of [
+    ["en", ["Accept", "Accept with rejects", "Reject", "Inspect all rolls", "No decision yet"]],
+    ["bn", ["গ্রহণ", "ফেল রোল বাদে গ্রহণ", "বাতিল", "সব রোল পরিদর্শন", "এখনো সিদ্ধান্ত হয়নি"]],
+  ] as const) {
+    test(`the Inspect challan dropdown shows recorded decisions in ${locale}`, async ({ page, context, baseURL }) => {
+      const renderingErrors: string[] = [];
+      page.on("console", message => {
+        if (message.type() === "error" && /hydrat|child of/i.test(message.text())) renderingErrors.push(message.text());
+      });
+      await context.addCookies([{ name: "NEXT_LOCALE", value: locale, url: baseURL! }]);
+      await mockReceiving(page, "inspector");
+      const decisions = ["ACCEPT", "ACCEPT_WITH_REJECTS", "REJECT", "INSPECT_ALL", null] as const;
+      await page.route("**/api/v1/lots", route => route.fulfill({ json: decisions.map((decision, index) => ({
+        ...LOT, id: `lot-${index}`, challan_no: `CH-${index}`, decision,
+        // The calculated verdict may differ from the recorded decision.
+        lot_verdict: "ACCEPT",
+      })) }));
+      await page.goto("/inspect");
+      const dropdown = page.getByTestId("inspection-challan");
+      await expect(dropdown.locator("option:not([value=''])")).toHaveText(
+        labels.map((label, index) => `CH-${index} · Mill · ${label}`),
+      );
+      await dropdown.selectOption("lot-2");
+      await expect(dropdown.locator("option:checked")).toHaveText(`CH-2 · Mill · ${labels[2]}`);
+      if (await page.evaluate(() => CSS.supports("appearance", "base-select"))) {
+        const decision = dropdown.locator("selectedcontent span");
+        await expect(decision).toHaveText(labels[2]);
+        await expect(decision).toHaveCSS("color", "rgb(185, 28, 28)");
+      }
+      expect(renderingErrors).toEqual([]);
+    });
+  }
+
   for (const role of ["inspector", "qc_supervisor"]) {
     test(`${role} sees the right workflow notifications and links`, async ({ page }) => {
       await mockReceiving(page, role);

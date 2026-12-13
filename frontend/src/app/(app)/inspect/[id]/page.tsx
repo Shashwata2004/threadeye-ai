@@ -45,6 +45,7 @@ const AHEAD_MAX_S = 20;
 // Before the video starts: the trained model is only a little faster than the camera, so it cannot build a
 // lead once the fabric moves. Its head start is made here (while the first, slowest request runs anyway).
 const START_AHEAD_S = 8;
+const RESTART_INSPECTION_KEY = "threadeye.restart-inspection";
 
 export default function LiveInspectionPage() {
   const bi = useBi();
@@ -77,6 +78,7 @@ export default function LiveInspectionPage() {
   const [buffering, setBuffering] = useState(false);
   /** Start/resume pressed, the server has not answered yet. */
   const startingRef = useRef(false);
+  const finishingRef = useRef(false);
   const [liveBoxes, setLiveBoxes] = useState<ReadonlyMap<string, LiveBox>>(new Map());
   const lastCaptureTopRef = useRef<number | null>(null);
   const rateRef = useRef(1);
@@ -94,6 +96,8 @@ export default function LiveInspectionPage() {
   /** The video has been driven on this page: resume from where it shows, not from the server's frame. */
   const [played, setPlayed] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [finishing, setFinishing] = useState(false);
+  const [restartAborted, setRestartAborted] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [rejectFor, setRejectFor] = useState<string | null>(null);
   const [reclassFor, setReclassFor] = useState<string | null>(null);
@@ -201,7 +205,7 @@ export default function LiveInspectionPage() {
   }, [track]);
 
   const advance = useCallback(async () => {
-    if (!drivingRef.current || inFlightRef.current || !track) return;
+    if (!drivingRef.current || inFlightRef.current || finishingRef.current || !track) return;
     syncFrame();
     const until = Math.min(Math.max(frameRef.current + aheadFrames(), checkpointRef.current), track.frame_count - 1);
     if (until <= checkpointRef.current && !capturesRef.current.length) return;
@@ -224,13 +228,14 @@ export default function LiveInspectionPage() {
           await videoRef.current?.playFrom(frameRef.current, rateRef.current);
         }
         if (captures.length) void queryClient.invalidateQueries({ queryKey: ["defects", id] }); // new photos
-        setError(null);
+        if (!finishingRef.current && drivingRef.current) setError(null);
       } else if (response.status === 409) {
+        if (finishingRef.current || !drivingRef.current) return;
         stopDriving();
         setError(errorDetail(err, response.status));
         void refetchInsp();
       } else if (response.status === 422) {
-        setError(errorDetail(err, response.status)); // a bad capture is dropped, the run goes on
+        if (!finishingRef.current && drivingRef.current) setError(errorDetail(err, response.status));
       } else {
         capturesRef.current.unshift(...captures); // try again on the next tick
       }
@@ -295,7 +300,7 @@ export default function LiveInspectionPage() {
   );
 
   // ------------------------------------------------------------------------- lifecycle
-  async function begin(takeover = false) {
+  const begin = useCallback(async (takeover = false) => {
     if (!insp || !track || startingRef.current) return;
     startingRef.current = true;
     setStarting(true);
@@ -341,7 +346,21 @@ export default function LiveInspectionPage() {
     setPlayed(true);
     await videoRef.current?.playFrom(from, rate);
     void refetchInsp();
-  }
+  }, [insp, track, played, samples, aheadFrames, id, refetchInsp, t, applyEvents, rate]);
+
+  useEffect(() => {
+    if (!canRun || insp?.status !== "created" || !track?.video_url) return;
+    const timer = window.setTimeout(() => {
+      try {
+        if (sessionStorage.getItem(RESTART_INSPECTION_KEY) !== id) return;
+        sessionStorage.removeItem(RESTART_INSPECTION_KEY);
+      } catch {
+        return;
+      }
+      void begin();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [begin, canRun, id, insp?.status, track?.video_url]);
 
   async function pause() {
     stopDriving();
@@ -371,35 +390,62 @@ export default function LiveInspectionPage() {
     setError(errorDetail(err, response.status));
   }
 
-  /** The inspection's model was replaced: abort it and load the same roll again, on the new model. */
   async function restart() {
-    if (!insp || !window.confirm(t("live.restartConfirm"))) return;
+    if (!insp || !canRun || busy) return;
+    if (!restartAborted && !window.confirm(t(insp.model_outdated ? "live.restartConfirm" : "live.restartFromStartConfirm"))) return;
     stopDriving();
     setBusy(true);
-    const aborted = await api.POST("/api/v1/inspections/{inspection_id}/abort", {
-      params: { path: { inspection_id: id } },
-      headers: { "Idempotency-Key": idempotencyKey() },
-    });
-    if (!aborted.response.ok) {
-      setBusy(false);
-      setError(errorDetail(aborted.error, aborted.response.status));
-      return;
-    }
-    const { data, error: err, response } = await api.POST("/api/v1/inspections", {
-      body: {
+    setError(null);
+    try {
+      if (!restartAborted) {
+        const aborted = await api.POST("/api/v1/inspections/{inspection_id}/abort", {
+          params: { path: { inspection_id: id } },
+          headers: { "Idempotency-Key": idempotencyKey() },
+        }).catch(() => null);
+        const snapshot = aborted?.data ?? (await refetchInsp()).data;
+        if (snapshot?.status !== "aborted") {
+          setError(aborted ? errorDetail(aborted.error, aborted.response.status) : t("inspect.abortNetworkError"));
+          return;
+        }
+        queryClient.setQueryData(["inspection", id], snapshot);
+        setRestartAborted(true);
+      }
+
+      const body = {
         roll_code: insp.roll_code,
         machine_id: insp.machine_id,
-        source: { kind: "video_file", dataset_id: insp.dataset_id ?? "" },
-        preset: insp.provider.preset === "perfect" ? "perfect" : "realistic",
-      },
-    });
-    setBusy(false);
-    if (data) {
-      setError(null);
-      router.push(`/inspect/${data.id}`);
-      return;
+        preset: insp.provider.preset === "perfect" ? "perfect" as const : "realistic" as const,
+        require_trained_detector: !insp.provider.is_simulated,
+      };
+      let result = await api.POST("/api/v1/inspections", { body });
+      const detail = result.error?.detail;
+      // Some older rolls were loaded with an explicit source and have no registered video.
+      if (insp.dataset_id && detail && typeof detail === "object" && "code" in detail && detail.code === "roll_video_unassigned") {
+        result = await api.POST("/api/v1/inspections", {
+          body: { ...body, source: { kind: "video_file", dataset_id: insp.dataset_id } },
+        });
+      }
+      if (result.data) {
+        try {
+          sessionStorage.setItem(RESTART_INSPECTION_KEY, result.data.id);
+        } catch {
+          // The inspector can still start the new inspection using its Start button.
+        }
+        router.push(`/inspect/${result.data.id}`);
+      } else {
+        const conflict = result.error?.detail;
+        if (result.response.status === 409 && conflict && typeof conflict === "object" &&
+            "inspection_id" in conflict && typeof conflict.inspection_id === "string") {
+          router.push(`/inspect/${conflict.inspection_id}`);
+        } else {
+          setError(errorDetail(result.error, result.response.status));
+        }
+      }
+    } catch {
+      setError(t("inspect.abortNetworkError"));
+    } finally {
+      setBusy(false);
     }
-    setError(errorDetail(err, response.status));
   }
 
   async function onEnded() {
@@ -417,18 +463,36 @@ export default function LiveInspectionPage() {
   }
 
   async function finish() {
+    if (busy || finishingRef.current) return;
+    finishingRef.current = true;
+    setFinishing(true);
     setBusy(true);
     setError(null);
-    drivingRef.current = false;
-    setDriving(false);
-    const { data, error: err } = await api.POST("/api/v1/inspections/{inspection_id}/complete", {
-      params: { path: { inspection_id: id } },
-      headers: { "Idempotency-Key": idempotencyKey() },
-    });
-    setBusy(false);
-    if (data) queryClient.setQueryData(["inspection", id], data);
-    else setError(errorDetail(err));
-    await pullEvents();
+    try {
+      const result = await api.POST("/api/v1/inspections/{inspection_id}/complete", {
+        params: { path: { inspection_id: id } },
+        headers: { "Idempotency-Key": idempotencyKey() },
+      }).catch(() => null);
+      if (!result?.data) {
+        // A lost response can mean the server saved completion before the connection dropped.
+        const { data } = await refetchInsp();
+        if (data?.status === "completed") {
+          stopDriving();
+        } else {
+          setError(result ? errorDetail(result.error, result.response.status) : t("inspect.abortNetworkError"));
+        }
+        return;
+      }
+      const key = ["inspection", id];
+      await queryClient.cancelQueries({ queryKey: key });
+      queryClient.setQueryData(key, result.data);
+      stopDriving();
+      void pullEvents().catch(() => {});
+    } finally {
+      finishingRef.current = false;
+      setFinishing(false);
+      setBusy(false);
+    }
   }
 
   async function computeVerdict() {
@@ -606,12 +670,19 @@ export default function LiveInspectionPage() {
   const nondefects = defects.filter((d) => d.kind === "nondefect" && seen(d));
   const pending = real.filter((d) => d.status === "pending").length;
   const selected = queue.find((d) => d.id === selectedId) ?? queue[0] ?? null;
+  const showPausedActions = canRun && insp?.status === "paused" && !driving && !insp.model_outdated &&
+    !insp.lease_held_elsewhere && !finishing && !restartAborted;
+  const pausedAtEnd = checkpoint >= lastFrame && (ended || frame >= lastFrame);
 
   const togglePlay = useCallback(() => {
     const video = videoRef.current?.video;
-    if (!video || !track || startingRef.current) return;
+    if (!video || !track || startingRef.current || finishingRef.current) return;
     setAddOpen(false); // the video moves on: a box drawn on the old frame no longer fits
     setDraft(null);
+    if (showPausedActions) {
+      if (!busy && !pausedAtEnd) void begin();
+      return;
+    }
     const lastFrame = track.frame_count - 1;
     // Done = the video has shown the whole roll (the server may have finished processing earlier).
     const done = insp?.status === "completed" || (checkpointRef.current >= lastFrame && (ended || frameRef.current >= lastFrame - 1));
@@ -628,12 +699,13 @@ export default function LiveInspectionPage() {
     if (driving && !video.paused) void pause();
     else void begin();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [driving, ended, insp, track, rate, samples]);
+  }, [driving, ended, insp, track, rate, samples, showPausedActions, busy, pausedAtEnd, begin]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       const el = e.target as HTMLElement;
       if (["INPUT", "SELECT", "TEXTAREA"].includes(el.tagName)) return;
+      if ((e.key === " " || e.key === "Enter") && el.closest("button, a[href], summary")) return;
       if (e.key === "Escape") {
         setAddOpen(false);
         setDraft(null);
@@ -724,7 +796,13 @@ export default function LiveInspectionPage() {
         </p>
       )}
 
-      {canRun && open && !driving && (
+      {canRun && restartAborted && (
+        <Button onClick={() => void restart()} disabled={busy} data-testid="restart-retry">
+          {t("live.restartFromStart")}
+        </Button>
+      )}
+
+      {canRun && open && !driving && !finishing && !restartAborted && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3">
           <p className="text-amber-900">
             {insp.model_outdated
@@ -737,7 +815,7 @@ export default function LiveInspectionPage() {
                   ? t("live.pausedBanner", { yd: resumeYd })
                   : t("live.resumeBanner")}
           </p>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             {status !== "created" && !insp.model_outdated && (
               <button
                 type="button"
@@ -753,16 +831,16 @@ export default function LiveInspectionPage() {
               <Button onClick={() => void restart()} disabled={busy} data-testid="restart">
                 {t("live.restartNewModel")}
               </Button>
-            ) : (
-            <Button onClick={() => void begin(leaseElsewhere)} disabled={busy} data-testid="start">
-              {leaseElsewhere
-                ? t("live.takeOver")
-                : starting
-                  ? t("live.starting")
-                  : status === "created"
-                  ? t("live.start")
-                  : t("live.resumeButton", { yd: resumeYd })}
-            </Button>
+            ) : !showPausedActions && (
+              <Button onClick={() => void begin(leaseElsewhere)} disabled={busy} data-testid="start">
+                {leaseElsewhere
+                  ? t("live.takeOver")
+                  : starting
+                    ? t("live.starting")
+                    : status === "created"
+                    ? t("live.start")
+                    : t("live.resumeButton", { yd: resumeYd })}
+              </Button>
             )}
           </div>
         </div>
@@ -807,7 +885,17 @@ export default function LiveInspectionPage() {
             >
               {stopped ? t("live.stopped") : t("live.running")} · {t("live.speed", { v: track.speed_m_min[frame]?.toFixed(1) ?? "0" })}
             </span>
-            {((canRun && open) || finished) && (
+            {showPausedActions ? (
+              <div className="flex flex-wrap items-center gap-2" data-testid="paused-playback-actions">
+                <Button onClick={togglePlay} disabled={busy || pausedAtEnd} data-testid="resume"
+                  title={pausedAtEnd ? t("live.ended") : undefined}>
+                  {starting ? t("live.starting") : t("live.resumeButton", { yd: resumeYd })}
+                </Button>
+                <Button onClick={() => void restart()} disabled={busy} variant="secondary" data-testid="restart">
+                  {t("live.restartFromStart")}
+                </Button>
+              </div>
+            ) : ((canRun && open) || finished) && (
               <button
                 type="button"
                 onClick={togglePlay}
@@ -869,8 +957,8 @@ export default function LiveInspectionPage() {
                 )}
               </div>
               {status !== "completed" ? (
-                <Button onClick={() => void finish()} disabled={busy || !atEnd} data-testid="finish">
-                  {t("live.finish")}
+                <Button onClick={() => void finish()} disabled={busy || !atEnd} data-testid="finish" aria-busy={finishing}>
+                  {t(finishing ? "live.finishing" : "live.finish")}
                 </Button>
               ) : (
                 <Button onClick={() => void computeVerdict()} disabled={busy || (pending > 0 && !settled)} data-testid="compute-verdict">
