@@ -423,14 +423,13 @@ def dashboard(
         raise HTTPException(422, "select today or a previous date")
     start = datetime.combine(selected_day or today, time.min, tzinfo=zone)
     end = start + timedelta(days=1)
-    can_see_all = has_perm(actor.role, Perm.DASHBOARD_READ)
+    can_see_all_active = has_perm(actor.role, Perm.DASHBOARD_READ)
     scope = Lot.status != "archived"
-    owner = true() if can_see_all else Inspection.inspector_id == actor.id
     query = (
         select(Inspection)
         .join(Roll, Roll.id == Inspection.roll_id)
         .join(Lot, Lot.id == Roll.lot_id)
-        .where(scope, owner, Inspection.finalized_at.is_not(None))
+        .where(scope, Inspection.finalized_at.is_not(None))
     )
     if selected_day is not None:
         query = query.where(Inspection.finalized_at >= start, Inspection.finalized_at < end)
@@ -440,19 +439,8 @@ def dashboard(
         .where(scope)
         .order_by(Lot.challan_no, Lot.id)
     )
-    if not can_see_all:
-        lot_options = lot_options.where(
-            select(Inspection.id)
-            .join(Roll, Roll.id == Inspection.roll_id)
-            .where(Roll.lot_id == Lot.id, owner, Inspection.finalized_at.is_not(None))
-            .exists()
-        )
     lots = list(db.execute(lot_options))
-    mills = (
-        dict(db.execute(select(Supplier.id, Supplier.name)).all())
-        if can_see_all
-        else {mill: name for _, _, mill, name in lots}
-    )
+    mills = dict(db.execute(select(Supplier.id, Supplier.name)).all())
     if mill_id is not None:
         query = query.where(Lot.supplier_id == mill_id)
     if lot_id is not None:
@@ -516,7 +504,7 @@ def dashboard(
     return {
         "date": selected_day.isoformat() if selected_day is not None else None,
         "today": str(today),
-        "scope": "all" if can_see_all else "own",
+        "scope": "all",
         "filter_options": {
             "mills": [{"id": mill, "name": name} for mill, name in sorted(mills.items(), key=lambda item: item[1])],
             "lots": [
@@ -541,7 +529,7 @@ def dashboard(
             for row in db.scalars(
                 select(Inspection).where(
                     Inspection.status.in_(["created", "running", "paused", "interrupted"]),
-                    true() if has_perm(actor.role, Perm.DASHBOARD_READ) else Inspection.inspector_id == actor.id,
+                    true() if can_see_all_active else Inspection.inspector_id == actor.id,
                 )
             )
         ],

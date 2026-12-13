@@ -237,7 +237,7 @@ The contract is FastAPI → `docs/api/openapi.json`, committed. CI fails on drif
 | Claims | `POST /claims` · `GET/PATCH /claims/{id}` · `POST /claims/{id}/render` · `GET /claims/{id}/pack.zip` | Merch (write), QC Sup |
 | Cutting | `GET /inspections/{id}/cutting-plan` · `POST …/cutting-plan/approve` · `POST …/cutting-plan/acknowledge` · `GET …/cutting-plan.pdf` | QC Sup approve; Cutting Master ack |
 | Suppliers | `GET /suppliers/{id}/scorecard?from&to` · `GET /suppliers/scorecards` | Merch, Mgmt, QC Sup |
-| Dashboard | `GET /dashboard/summary?date&machine` · `GET /dashboard/trends?from&to&group_by` · `GET /dashboard/kpis` | Mgmt, QC Sup (Inspector: own-shift summary only) |
+| Dashboard | `GET /dashboard/summary?date&machine` · `GET /dashboard/trends?from&to&group_by` · `GET /dashboard/kpis` | Shared finalized inspection totals for authorized dashboard users. Inspectors see only their own open inspections. |
 | Verification | `POST /verification-runs` · `GET /verification-runs?date` · `GET /verification-runs/{id}` · `GET /verification/today` | QC Sup run; all read status |
 | Benchmark | `GET /datasets` · `POST /evaluation-runs` · `GET /evaluation-runs` · `GET /evaluation-runs/{id}` · `GET /evaluation-runs/compare?ids=` | QC Sup, Mgmt, Admin |
 | Providers | `GET /providers` (registered kinds + availability) · `GET/POST /provider-configs` · `POST /provider-configs/{id}/activate` | Admin |

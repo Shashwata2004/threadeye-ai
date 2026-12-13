@@ -69,6 +69,30 @@ test("anonymous and signed-in visitors get the same public homepage without API 
   expect(requests).toEqual([]);
 });
 
+test("the Bangla homepage theme toggle is ready before it accepts clicks", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "NEXT_LOCALE", value: "bn", url: baseURL! }]);
+  let release!: () => void;
+  const scriptsReady = new Promise<void>(resolve => { release = resolve; });
+  await page.route(/\/_next\/static\/.*\.js(?:\?|$)/, async route => {
+    await scriptsReady;
+    await route.continue();
+  });
+  await page.goto("/", { waitUntil: "commit" });
+  const toggle = page.getByRole("button", { name: "ডার্ক মোড", exact: true });
+  try {
+    await expect(toggle).toBeDisabled();
+  } finally {
+    release();
+  }
+  await expect(toggle).toBeEnabled();
+  await toggle.click();
+  const home = page.locator("[data-theme]");
+  await expect(home).toHaveAttribute("data-theme", "dark");
+  await expect(home).toHaveCSS("background-color", "rgb(16, 34, 48)");
+  await page.reload();
+  await expect(home).toHaveAttribute("data-theme", "dark");
+});
+
 test("homepage navigation, keyboard focus, theme persistence and responsive layout", async ({ page, context, baseURL }) => {
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));

@@ -21,7 +21,7 @@ def test_every_role_has_permissions_and_a_default_locale() -> None:
         (Role.INSPECTOR, Perm.DEFECTS_CONFIRM, True),
         (Role.INSPECTOR, Perm.VERDICT_DECIDE, False),
         (Role.INSPECTOR, Perm.USERS_MANAGE, False),
-        (Role.INSPECTOR, Perm.DASHBOARD_READ, False),  # own-shift summary only (no surveillance)
+        (Role.INSPECTOR, Perm.DASHBOARD_READ, False),  # No team-wide open-inspection list.
         (Role.QC_SUPERVISOR, Perm.VERDICT_DECIDE, True),
         (Role.STORE_INCHARGE, Perm.LOTS_WRITE, True),
         (Role.STORE_INCHARGE, Perm.DEFECTS_CONFIRM, False),

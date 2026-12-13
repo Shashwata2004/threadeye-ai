@@ -560,7 +560,7 @@ def test_profiles_version_without_changing_existing_lot_and_preview_uses_engine(
     assert preview["points"] == 2 and preview["per_100"] == 12
 
 
-def test_machine_edit_persists_and_dashboard_scope(client: TestClient) -> None:
+def test_machine_edit_persists(client: TestClient) -> None:
     login(client, "admin")
     response = client.post(
         "/api/v1/admin/machines",
@@ -575,10 +575,31 @@ def test_machine_edit_persists_and_dashboard_scope(client: TestClient) -> None:
         == 200
     )
     assert next(m for m in client.get("/api/v1/admin/machines").json() if m["id"] == id_)["name"] == "Renamed"
-    login(client, "inspector")
-    assert client.get("/api/v1/dashboard").json()["scope"] == "own"
-    login(client, "management")
-    assert client.get("/api/v1/dashboard").json()["scope"] == "all"
+
+
+def test_dashboard_shares_finalized_totals_and_keeps_open_work_scoped(client: TestClient) -> None:
+    completed_id = finalized(client)
+    code = client.get(f"/api/v1/inspections/{completed_id}").json()["roll"]["roll_code"]
+    active = _start(client, code)
+    with get_sessionmaker().begin() as db:
+        supervisor_id = db.scalar(select(User.id).where(User.username == "supervisor"))
+        assert supervisor_id is not None
+        for inspection_id in (completed_id, active["id"]):
+            inspection = db.get(Inspection, uuid.UUID(inspection_id))
+            assert inspection is not None
+            inspection.inspector_id = supervisor_id
+
+    url = "/api/v1/dashboard"
+    params = {"all_time": True}
+    inspector = client.get(url, params=params).json()
+    assert inspector["scope"] == "all"
+    assert inspector["rolls"] == 1
+    assert inspector["active"] == []
+    for role in ("supervisor", "admin"):
+        login(client, role)
+        result = client.get(url, params=params).json()
+        assert [row["id"] for row in result.pop("active")] == [active["id"]]
+        assert result == {key: value for key, value in inspector.items() if key != "active"}
 
 
 def test_provider_default_is_deployment_scoped(client: TestClient) -> None:

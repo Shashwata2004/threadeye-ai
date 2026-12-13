@@ -38,6 +38,11 @@ function defaultTheme(): Theme {
   return "light";
 }
 
+// The server markup is visible before React attaches the toggle's click handler.
+const subscribeHydration = () => () => {};
+const clientReady = () => true;
+const serverReady = () => false;
+
 function setTheme(next: Theme) {
   memory = next;
   try {
@@ -56,6 +61,7 @@ const LABELS = {
 
 export function ThemeToggle() {
   const theme = useTheme();
+  const ready = useSyncExternalStore(subscribeHydration, clientReady, serverReady);
   const locale = useLocale() === "bn" ? "bn" : "en";
   const dark = theme === "dark";
   const label = dark ? LABELS[locale].light : LABELS[locale].dark;
@@ -63,11 +69,12 @@ export function ThemeToggle() {
   return (
     <button
       type="button"
+      disabled={!ready}
       onClick={() => setTheme(dark ? "light" : "dark")}
       aria-label={label}
       title={label}
       aria-pressed={dark}
-      className="te-btn inline-flex h-8 w-8 items-center justify-center rounded-md"
+      className="te-btn inline-flex h-8 w-8 items-center justify-center rounded-md disabled:cursor-wait disabled:opacity-50"
     >
       {dark ? (
         // sun: switch back to light
