@@ -59,10 +59,6 @@ export default function DashboardPage() {
   const today = query.data?.today;
   const allDates = allTime || (!day && !!(mill || lot));
   const dateLabel = allDates ? bi("All dates", "সব তারিখ") : day || today || "—";
-  const verification = Object.values(data?.verification ?? {});
-  const failed = verification.some((v) => v.passed === false || v.status === "failed");
-  const running = verification.some((v) => v.status === "running" || v.status === "queued");
-  const checked = verification.length && !failed && !running;
   return <div className={styles.page}>
     <header className={styles.heading}>
       <h1>{bi("Dashboard", "ড্যাশবোর্ড")}</h1>
@@ -135,18 +131,10 @@ export default function DashboardPage() {
         {data.rolls ? <VerdictDonut verdicts={data.verdicts}/> :
           <p className="text-sm">{bi("No finalized inspections match these filters.", "এই ফিল্টারে কোনো চূড়ান্ত পরীক্ষা পাওয়া যায়নি।")}</p>}
       </Card>}
-      <div className={styles.panelPair}>
-        <Card className={styles.panel}><CardTitle>{day ? bi("Verification on selected date", "বাছাই করা দিনের যাচাই") : bi("Today's verification", "আজকের যাচাই")}</CardTitle>
-          <p data-testid="verification-status" className={styles.status} data-tone={failed ? "red" : checked ? "teal" : "amber"}>
-            {failed ? bi("RED: check failed", "লাল: যাচাইয়ে সমস্যা") : checked ? bi("GREEN: checked machines passed", "সবুজ: যাচাই করা মেশিন উত্তীর্ণ") :
-              running ? bi("Checks are running", "যাচাই চলছে") : bi("AMBER: no check on this date", "হলুদ: এই দিনে যাচাই হয়নি")}</p>
-          <Link href="/verification" className={styles.panelLink}>{bi("Open verification", "যাচাই খুলুন")}</Link>
-        </Card>
-        <Card className={styles.panel}><CardTitle>{bi("Confirmed defects", "নিশ্চিত ত্রুটি")}</CardTitle>
-          <Counts counts={data?.defect_mix ?? {}}/>
-          {data && !Object.keys(data.defect_mix).length && <p>{bi("No confirmed defects for this selection.", "এই ফিল্টারে নিশ্চিত ত্রুটি নেই।")}</p>}
-        </Card>
-      </div>
+      <Card className={styles.panel}><CardTitle>{bi("Confirmed defects", "নিশ্চিত ত্রুটি")}</CardTitle>
+        <Counts counts={data?.defect_mix ?? {}}/>
+        {data && !Object.keys(data.defect_mix).length && <p>{bi("No confirmed defects for this selection.", "এই ফিল্টারে নিশ্চিত ত্রুটি নেই।")}</p>}
+      </Card>
       <div className={styles.panelPair}>{([
         [bi("By machine", "মেশিন অনুযায়ী"), data?.by_machine],
         [bi("By mill", "মিল অনুযায়ী"), data?.by_supplier],

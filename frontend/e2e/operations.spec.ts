@@ -40,22 +40,10 @@ async function finalized(request: APIRequestContext) {
   return inspection.id as string;
 }
 
-for (const locale of ["en", "bn"] as const) test(`operations persist (${locale}): verification, admin and cutting`, async ({page, context, baseURL}) => {
+for (const locale of ["en", "bn"] as const) test(`operations persist (${locale}): admin and cutting`, async ({page, context, baseURL}) => {
   const text = (en: string, bn: string) => locale === "en" ? en : bn;
   await context.addCookies([{name: "NEXT_LOCALE", value: locale, url: baseURL!}]);
   await page.addInitScript((theme) => localStorage.setItem("te-theme", theme), locale === "bn" ? "dark" : "light");
-  await login(page.request, "supervisor");
-  await page.goto("/verification");
-  await expect(page.getByTestId("verification-workbench")).toBeVisible();
-  await expect(page.getByText("M4", {exact: false})).toHaveCount(0);
-  await page.getByTestId("evaluation-datasets").selectOption(DATASET);
-  await page.getByLabel(text("Simulation preset", "সিমুলেশনের ধরন")).selectOption("perfect");
-  await page.getByTestId("evaluation-run").click();
-  await expect(page.getByTestId("evaluation-history-row").first()).toContainText(text("GREEN", "সবুজ"), {timeout: 30000});
-  await page.reload();
-  await expect(page.getByTestId("evaluation-history-row").first()).toContainText(DATASET);
-  await page.screenshot({path: `test-results/verification-${locale}.png`, fullPage: true});
-
   await login(page.request, "admin");
   await page.goto("/admin");
   const username = `ops_${locale}_${Date.now()}`;
@@ -98,23 +86,4 @@ for (const locale of ["en", "bn"] as const) test(`operations persist (${locale})
   await login(page.request, "management");
   await page.goto("/dashboard");
   await expect(page.getByTestId("kpi-tiles")).toBeVisible();
-  await expect(page.getByTestId("verification-status")).toBeVisible();
-});
-
-test("benchmark runs persist and compare the same held-out source", async ({page, context, baseURL}) => {
-  await context.addCookies([{name: "NEXT_LOCALE", value: "en", url: baseURL!}]);
-  await login(page.request, "supervisor");
-  await page.goto("/benchmark");
-  await page.getByTestId("evaluation-datasets").selectOption(DATASET);
-  await page.getByRole("combobox", {name: "Simulation preset", exact: true}).selectOption("perfect");
-  await page.getByTestId("evaluation-run").click();
-  await expect(page.getByTestId("evaluation-history-row").first()).toContainText("GREEN");
-  const initialCount = await page.getByTestId("evaluation-history-row").count();
-  await page.getByTestId("evaluation-run").click();
-  await expect(page.getByTestId("evaluation-history-row")).toHaveCount(initialCount + 1);
-  await expect(page.getByTestId("evaluation-history-row").first()).toContainText("GREEN");
-  await page.getByRole("checkbox", {name: "Compare run", exact: true}).nth(0).check();
-  await page.getByRole("checkbox", {name: "Compare run", exact: true}).nth(1).check();
-  await expect(page.getByTestId("run-comparison")).toBeVisible();
-  await expect(page.getByTestId("run-comparison")).toContainText(DATASET);
 });

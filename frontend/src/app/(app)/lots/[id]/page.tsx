@@ -11,6 +11,13 @@ import { ClaimPackButton } from "@/components/ClaimPackButton";
 import { EditRollForm, RollFieldSuggestions, RollRegistration } from "@/components/RollRegistration";
 import { api, hasPerm, type LotVerdict } from "@/lib/api/client";
 import { errorDetail, useInspections, useLot, useLotRolls, useLotVerdict, useMe, useSampling } from "@/lib/api/hooks";
+import styles from "./lot.module.css";
+
+const DECISION_STYLE: Record<string, string> = {
+  ACCEPT: "te-lot-verdict--accept",
+  ACCEPT_WITH_CLAIM: "te-lot-verdict--review",
+  REJECT: "te-lot-verdict--reject",
+};
 
 const VERDICT_STYLE: Record<string, string> = {
   PENDING_SAMPLE: "te-lot-verdict--pending",
@@ -70,8 +77,10 @@ function LotVerdictCard({ lotId, verdict: v, canDecide, canClaim }: {
 
   const displayedStatus = d
     ? d.decision === "INSPECT_ALL" ? "HOLD_INSPECT_ALL" : d.decision
-    : v.status;
-  const displayedLabel = d ? t(`decisions.${d.decision}`) : t(`status.${v.status}`);
+    : "PENDING_SAMPLE";
+  const displayedLabel = d
+    ? t("recordedDecision", { decision: t(`decisions.${d.decision}`) })
+    : t("awaitingDecision");
   return (
     <section className={`te-lot-verdict space-y-4 rounded-lg border p-4 sm:p-5 ${VERDICT_STYLE[displayedStatus] ?? ""}`} data-testid="lot-verdict">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -89,6 +98,9 @@ function LotVerdictCard({ lotId, verdict: v, canDecide, canClaim }: {
           pct: v.fail_pct,
         })}
       </p>
+      {!d && <p className="text-sm" data-testid="lot-system-recommendation">
+        {t("systemRecommendation", { recommendation: t(`status.${v.status}`) })}
+      </p>}
       <p className="text-sm text-(--te-ink-soft)">
         {t("rules", { hold: v.rules.hold_if_fail_pct_over, reject: v.rules.reject_if_fail_pct_over })}
       </p>
@@ -291,11 +303,15 @@ export default function LotDetailPage() {
                       {(() => {
                         const finalized = finalizedRolls.get(r.id);
                         const decision = finalized ? finalized.final_verdict : r.supervisor_decision;
-                        if (decision) return t(`verdicts.${decision}`);
+                        if (decision) return (
+                          <span className={`${styles.decision} ${DECISION_STYLE[decision] ?? ""}`}>
+                            {t(`verdicts.${decision}`)}
+                          </span>
+                        );
                         if (!finalized?.inspection_id) return t("common.dash");
                         return (
                           <>
-                            <span>{t("verdict.pendingDecision")}</span>
+                            <span className={`${styles.decision} te-lot-verdict--review`}>{t("verdict.pendingDecision")}</span>
                             {canDecide && (
                               <Link href={`/inspections/${finalized.inspection_id}#roll-decision`}
                                 className="block text-brand-blue hover:underline">

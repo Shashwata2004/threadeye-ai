@@ -217,6 +217,28 @@ test.describe("Receiving handoff", () => {
     await expect(page.getByTestId("lot-decision-choice").locator('option[value="ACCEPT_WITH_REJECTS"]')).toBeDisabled();
   });
 
+  test("the challan badge waits for a recorded decision even when the system recommends acceptance", async ({ page }) => {
+    await mockReceiving(page, "qc_supervisor", true);
+    const verdict = {
+      status: "ACCEPT_WITH_REJECTS", inspected: 4, total_rolls: 4, required_sample: 1, failed: 2, fail_pct: 50,
+      rules: { hold_if_fail_pct_over: 20, reject_if_fail_pct_over: 50 }, rolls: [],
+    };
+    const lot = `/api/v1/lots/${LOT.id}`;
+    await page.route(`**${lot}/verdict`, route => route.fulfill({ json: { ...verdict, decision: null } }));
+    await page.route(`**${lot}/decision`, route => route.fulfill({ json: { ...verdict, decision: {
+      ...route.request().postDataJSON(), decided_by: "Test supervisor", lot_verdict: verdict.status,
+    } } }));
+    await page.goto(`/lots/${LOT.id}`);
+    const badge = page.getByTestId("lot-verdict-status");
+    await expect(badge).toHaveText("Awaiting supervisor decision");
+    await expect(page.getByTestId("lot-system-recommendation")).toHaveText("System recommendation · Accept, return the failed rolls");
+    await page.getByTestId("lot-decision-choice").selectOption("REJECT");
+    await page.getByTestId("lot-decision-reason").fill("Rejected after review");
+    await page.getByRole("button", { name: "Record decision" }).click();
+    await expect(badge).toHaveText("Recorded decision · Reject");
+    await expect(page.getByTestId("lot-decision")).toContainText("Rejected after review");
+  });
+
   for (const role of ["inspector", "qc_supervisor", "admin"]) {
     test(`${role} sees the system roll code and recorded verdict in the inspection choices`, async ({ page }) => {
       await mockReceiving(page, role, true);

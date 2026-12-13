@@ -26,18 +26,16 @@ const NAV: { href: string; key: string; perm: string | string[] }[] = [
   { href: "/lots", key: "lots", perm: "lots.read" },
   { href: "/inspect", key: "inspect", perm: "inspections.read" },
   { href: "/cutting", key: "cutting", perm: "cutting.read" },
-  { href: "/verification", key: "verification", perm: "verification.read" },
-  { href: "/benchmark", key: "benchmark", perm: "benchmark.read" },
   { href: "/suppliers", key: "suppliers", perm: "suppliers.scorecard" },
   { href: "/audit", key: "audit", perm: "audit.read" },
   { href: "/admin", key: "admin", perm: "users.manage" },
   { href: "/about", key: "about", perm: "inspections.read" },
 ];
 // Restricted links stay discoverable; opening one explains the missing permission.
-const OPEN_TO_ALL = new Set(["benchmark", "suppliers", "audit", "admin"]);
+const OPEN_TO_ALL = new Set(["suppliers", "audit", "admin"]);
 const NAV_ICONS: Record<string, ComponentProps<typeof HomeIcon>["name"]> = {
   dashboard: "dashboard", lots: "receiving", inspect: "inspection", cutting: "cutting",
-  verification: "decision", benchmark: "quality", suppliers: "scoring", audit: "evidence",
+  suppliers: "scoring", audit: "evidence",
   admin: "correction", about: "info",
 };
 

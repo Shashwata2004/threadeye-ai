@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ProviderBadge } from "@/components/badges";
-import { MeasurementPanel, VerificationWarning } from "@/components/InspectionOperations";
+import { MeasurementPanel } from "@/components/InspectionOperations";
 import { Button, inputClass } from "@/components/form";
 import { DefectCard, PointsMeter, YardTape } from "@/components/live/LivePanels";
 import { LiveVideo, type Capture, type LiveVideoHandle, type ViewBox } from "@/components/live/LiveVideo";
@@ -32,7 +32,7 @@ type LiveBox = Pick<
 
 const TICK_MS = 300; // how often the browser asks the server to process the frames played so far
 const MAX_CAPTURES = 8;
-const SPEEDS = [1, 2, 4];
+const MACHINE_SPEEDS = [10, 15, 20, 25, 30, 40, 50, 60];
 // The server works ahead of the video the inspector watches, like a camera mounted before the
 // inspection board: a defect is already known when its fabric reaches the view, so its box shows at
 // once even over a slow link. How far ahead follows the measured round-trip time. The trained model too:
@@ -92,7 +92,7 @@ export default function LiveInspectionPage() {
   const [playing, setPlaying] = useState(false);
   const [ended, setEnded] = useState(false);
   const [checkpoint, setCheckpoint] = useState(-1);
-  const [rate, setRate] = useState(1);
+  const [machineSpeed, setMachineSpeed] = useState<number | null>(null);
   /** The video has been driven on this page: resume from where it shows, not from the server's frame. */
   const [played, setPlayed] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -344,9 +344,9 @@ export default function LiveInspectionPage() {
     setDriving(true);
     setEnded(false);
     setPlayed(true);
-    await videoRef.current?.playFrom(from, rate);
+    await videoRef.current?.playFrom(from, rateRef.current);
     void refetchInsp();
-  }, [insp, track, played, samples, aheadFrames, id, refetchInsp, t, applyEvents, rate]);
+  }, [insp, track, played, samples, aheadFrames, id, refetchInsp, t, applyEvents]);
 
   useEffect(() => {
     if (!canRun || insp?.status !== "created" || !track?.video_url) return;
@@ -692,14 +692,14 @@ export default function LiveInspectionPage() {
       drivingRef.current = false;
       setDriving(false);
       if (!video.paused && !video.ended) videoRef.current?.pause();
-      else if (video.ended || frameRef.current >= lastFrame) void videoRef.current?.playFrom(0, rate);
-      else void videoRef.current?.playFrom(frameRef.current, rate);
+      else if (video.ended || frameRef.current >= lastFrame) void videoRef.current?.playFrom(0, rateRef.current);
+      else void videoRef.current?.playFrom(frameRef.current, rateRef.current);
       return;
     }
     if (driving && !video.paused) void pause();
     else void begin();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [driving, ended, insp, track, rate, samples, showPausedActions, busy, pausedAtEnd, begin]);
+  }, [driving, ended, insp, track, samples, showPausedActions, busy, pausedAtEnd, begin]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -751,6 +751,13 @@ export default function LiveInspectionPage() {
   const status = insp.status;
   const open = ["created", "running", "paused", "interrupted"].includes(status);
   const stopped = track.state[frame] === "stopped";
+  const recordedSpeed = track.speed_m_min.find((speed, i) => speed > 0 && track.state[i] !== "stopped");
+  const machineSpeeds = recordedSpeed
+    ? MACHINE_SPEEDS.filter(speed => speed >= recordedSpeed * 0.25 && speed <= recordedSpeed * 4)
+    : [];
+  const playbackRate = machineSpeed !== null && recordedSpeed ? machineSpeed / recordedSpeed : 1;
+  // Keep the relative speed changes and stops present in the camera track during playback.
+  const displayedSpeed = stopped ? 0 : (track.speed_m_min[frame] ?? 0) * playbackRate;
   const atEnd = checkpoint >= track.frame_count - 1 && (ended || frame >= track.frame_count - 2);
   const finished = atEnd || status === "completed";
   const scrollReview = !!track.video_url && !playing && (status === "completed" || (ended && atEnd));
@@ -773,7 +780,6 @@ export default function LiveInspectionPage() {
   return (
     <div className="space-y-3">
       {buffering && <p role="status" className="rounded border border-amber-500 p-3">{bi("Buffering AI results — keeping boxes aligned with the video.", "AI-এর ফল আসছে — ভিডিওর সঙ্গে বক্স মিলিয়ে নেওয়া হচ্ছে।")}</p>}
-      <VerificationWarning machineId={insp.machine_id}/>
       <MeasurementPanel inspection={insp}/>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
@@ -879,11 +885,12 @@ export default function LiveInspectionPage() {
               {t("live.yard", { yd: (track.bottom_yd[frame] ?? 0).toFixed(2) })}
             </span>
             <span
+              data-testid="machine-speed-indicator"
               className={`rounded-full px-3 py-1 text-sm font-semibold ${
                 stopped ? "bg-amber-100 text-amber-900" : "bg-green-100 text-green-900"
               }`}
             >
-              {stopped ? t("live.stopped") : t("live.running")} · {t("live.speed", { v: track.speed_m_min[frame]?.toFixed(1) ?? "0" })}
+              {stopped ? t("live.stopped") : t("live.running")} · {t("live.speed", { v: displayedSpeed.toFixed(1) })}
             </span>
             {showPausedActions ? (
               <div className="flex flex-wrap items-center gap-2" data-testid="paused-playback-actions">
@@ -916,21 +923,24 @@ export default function LiveInspectionPage() {
               </button>
             )}
             <label className="flex items-center gap-1 text-sm text-slate-600">
-              {t("live.demoSpeed")}
+              {t("live.machineSpeed")}
               <select
-                value={rate}
+                value={machineSpeed ?? ""}
+                disabled={!track.video_url || !machineSpeeds.length}
                 onChange={(e) => {
-                  const r = Number(e.target.value);
-                  setRate(r);
+                  const speed = e.target.value ? Number(e.target.value) : null;
+                  const r = speed !== null && recordedSpeed ? speed / recordedSpeed : 1;
+                  setMachineSpeed(speed);
                   rateRef.current = r;
                   videoRef.current?.setRate(r);
                 }}
                 className="rounded border border-slate-300 px-1 py-0.5"
-                title={t("live.demoSpeedNote")}
               >
-                {SPEEDS.map((s) => (
-                  <option key={s} value={s}>
-                    {s}×
+                <option value="">{t("live.recordedSpeed")}{recordedSpeed
+                  ? ` · ${t("live.speed", { v: recordedSpeed.toFixed(1) })}` : ""}</option>
+                {machineSpeeds.map((speed) => (
+                  <option key={speed} value={speed}>
+                    {t("live.speed", { v: speed })}
                   </option>
                 ))}
               </select>

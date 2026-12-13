@@ -55,7 +55,7 @@ const muted = {
 };
 
 for (const theme of ["light", "dark"] as const) {
-  test(`disabled controls, destructive action and chart palette in ${theme}`, async ({ page, context, baseURL }) => {
+  test(`disabled controls and destructive action in ${theme}`, async ({ page, context, baseURL }) => {
     await context.addCookies([{ name: "NEXT_LOCALE", value: "en", url: baseURL! }]);
     await page.addInitScript(value => localStorage.setItem("te-theme", value), theme);
     const password = process.env.E2E_PASSWORD ?? "threadeye-demo-2026";
@@ -91,13 +91,5 @@ for (const theme of ["light", "dark"] as const) {
       expect(r).toBeGreaterThan(g + 40);
       expect(r).toBeGreaterThan(b + 40);
     }
-
-    // Benchmark chart text follows the shell palette (no warm-brown literals).
-    expect((await page.request.post("/api/v1/auth/login", { data: { username: "management", password } })).ok()).toBe(true);
-    await page.goto("/benchmark");
-    const legend = page.locator("[data-testid=benchmark-bars] .legendtext").first();
-    await expect(legend).toBeVisible();
-    const expected = theme === "dark" ? "rgb(241, 243, 233)" : "rgb(19, 45, 66)";
-    expect(await legend.evaluate(el => getComputedStyle(el).fill)).toBe(expected);
   });
 }

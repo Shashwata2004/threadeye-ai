@@ -5,20 +5,8 @@ import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { hasPerm, type Inspection, type Defect } from "@/lib/api/client";
 import { useMe, useTrack } from "@/lib/api/hooks";
-import { request, useRuns, type Run } from "@/lib/api/operations";
+import { request, type Run } from "@/lib/api/operations";
 import { Card, CardTitle, Field, inputCls, primaryBtn, ghostBtn, screenRoot, useBi } from "./screenKit";
-
-export function VerificationWarning({machineId}: {machineId: string}) {
-  const bi = useBi();
-  const runs = useRuns("verification", machineId);
-  const today = new Date().toLocaleDateString("en-CA", {timeZone: "Asia/Dhaka"});
-  const latest = runs.data?.find((r) => new Date(r.created_at).toLocaleDateString("en-CA", {timeZone: "Asia/Dhaka"}) === today);
-  if (!latest || (latest.status !== "failed" && latest.result?.passed !== false)) return null;
-  return <p role="alert" className="rounded border border-red-500 bg-red-500/10 p-3 text-red-600">
-    {bi("Today's reference check failed for this machine. Review verification before trusting detections.",
-      "এই মেশিনের আজকের রেফারেন্স পরীক্ষা ব্যর্থ। শনাক্তকরণে নির্ভর করার আগে যাচাই দেখুন।")} <Link href="/verification" className="underline">{bi("Open", "খুলুন")}</Link>
-  </p>;
-}
 
 export function MeasurementPanel({inspection}: {inspection: Inspection}) {
   const bi = useBi();

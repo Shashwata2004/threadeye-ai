@@ -71,24 +71,22 @@ or judge acceptance is established by these files.
 
 ## Operational visualizations — 2026-11-20
 
-Four open-source plotting libraries are integrated into existing app pages:
+Three open-source plotting libraries are integrated into existing app pages:
 
 | Library | Page | Actual use |
 |---|---|---|
 | Recharts | Dashboard (`/`) | Donut of today's finalized PASS / BORDERLINE / FAIL roll verdicts |
 | Chart.js | Mill scorecards (`/suppliers`) | Monthly points-per-100-sq-yd trend, gaps for missing months, and the existing 40-point scorecard reference |
 | Apache ECharts | Inspection report (`/inspections/[id]`) | Confirmed defect counts by class and yard-position bin; rejected, pending and nondefect entries excluded |
-| Plotly.js (basic bundle) | Benchmark (`/benchmark`) | Dataset localization/correct-class recall comparison and selectable per-class precision/recall bars |
 
 Dependencies and resolved versions are recorded in `frontend/package.json` and
 `frontend/pnpm-lock.yaml`. Chart components live in `frontend/src/components/charts/`
 and load on the client only for the corresponding page. ECharts imports the
-heatmap/SVG modules; Plotly uses its basic bundle. No CDN or external plotting
+heatmap/SVG modules. No CDN or external plotting
 service is required. Existing custom React/SVG cutting maps remain in use.
 
 All plots use existing API data, support English/Bangla and light/dark themes,
-and provide exact-value tables and empty states. Missing benchmark values are
-not plotted as zero; dataset precision is not available in the current report.
+and provide exact-value tables and empty states.
 The all-mill monthly trend is weighted by each month's actual inspected rolls.
 The heatmap counts each confirmed defect once at its center; it does not
 represent defect size, scoring or cutting instructions.

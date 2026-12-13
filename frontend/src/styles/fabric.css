@@ -216,13 +216,6 @@ html:lang(bn) .te-motto {
 [data-theme="dark"] .te-sketch-checklist {
   background-image: url("/sketches/dashboard-checklist-dark.svg");
 }
-.te-sketch-stamp {
-  background-image: url("/sketches/verification-stamp.svg");
-}
-[data-theme="dark"] .te-sketch-stamp {
-  background-image: url("/sketches/verification-stamp-dark.svg");
-}
-
 /*
  * Dark mode for screens that still use the plain Tailwind palette (white cards, slate text,
  * pale status boxes). Mapping them here keeps those screens readable without editing them.

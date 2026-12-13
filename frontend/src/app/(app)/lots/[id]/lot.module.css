@@ -1,0 +1,4 @@
+.decision {
+  color: var(--lot-accent, var(--te-ink));
+  font-weight: 600;
+}

@@ -6,7 +6,7 @@ import { SampleBadge } from "@/components/badges";
 import "@/styles/screens.css";
 
 /**
- * Small building blocks shared by the Benchmark, Mill scorecards, Change ledger and Admin screens.
+ * Small building blocks shared by the Mill scorecards, Change ledger and Admin screens.
  * Labels that have no key in messages/*.json yet are given inline in both languages through `useBi`,
  * so these screens do not touch the shared message files.
  */

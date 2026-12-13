@@ -14,8 +14,6 @@ export function pageAccess(pathname: string): PageAccess | null {
     ["/admin", "admin", ["users.manage", "machines.manage", "profiles.write", "providers.manage", "settings.manage"]],
     ["/audit", "audit", ["audit.read"]],
     ["/suppliers", "suppliers", ["suppliers.scorecard"]],
-    ["/benchmark", "benchmark", ["benchmark.read"]],
-    ["/verification", "verification", ["verification.read"]],
     ["/lots", "lots", ["lots.read"]],
     ["/inspect", "inspect", ["inspections.read"]],
     ["/inspections", "inspect", ["inspections.read"]],
@@ -31,6 +29,6 @@ export function canOpenPage(me: Me | null | undefined, pathname: string): boolea
 
 export function permittedLanding(me: Me | null | undefined, current: string): {href: string; key: string} {
   const choices = [{href: "/dashboard", key: "dashboard"}, {href: "/lots", key: "lots"},
-    {href: "/inspect", key: "inspect"}, {href: "/verification", key: "verification"}];
+    {href: "/inspect", key: "inspect"}];
   return choices.find(item => item.href !== current && canOpenPage(me, item.href)) ?? {href: "/about", key: "about"};
 }

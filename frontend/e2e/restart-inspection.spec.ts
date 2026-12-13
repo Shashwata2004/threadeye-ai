@@ -92,10 +92,23 @@ for (const [locale, messages, action] of [
     await expect(page.getByTestId("play-pause")).toHaveCount(0);
     await expect(page.getByTestId("abort")).toBeVisible();
     if (action === "resume") {
+      const speed = page.getByRole("combobox", { name: messages.live.machineSpeed, exact: true });
+      const indicator = page.getByTestId("machine-speed-indicator");
+      const video = page.getByTestId("roll-video");
+      await expect(speed).toHaveValue("");
+      await expect(indicator).toContainText("20.0 m/min");
+      await speed.selectOption("30");
+      await expect(indicator).toContainText("30.0 m/min");
+      await expect(video).toHaveJSProperty("playbackRate", 1.5);
+      expect(firstAdvance).toBeUndefined();
       await resume.press("Space");
       await expect.poll(() => firstAdvance).toMatchObject({ start_key: expect.any(String), until_frame: 19 });
       await expect(page).toHaveURL(`/inspect/${oldId}`);
       await expect(controls).toHaveCount(0);
+      await expect(video).toHaveJSProperty("playbackRate", 1.5);
+      await speed.selectOption("");
+      await expect(video).toHaveJSProperty("playbackRate", 1);
+      await expect(indicator).toContainText("20.0 m/min");
       expect(aborts).toBe(0);
       expect(loads).toBe(0);
       return;

@@ -174,7 +174,7 @@ test("recent status capsules preserve the separate QC, cutting and receipt label
 });
 
 for (const [username, path, link] of [
-  ["supervisor", "/verification", "Daily verification"],
+  ["supervisor", "/inspect", "Inspect a roll"],
   ["store", "/lots", "Deliveries & rolls"],
   ["cutting", "/cutting", "Cutting work"],
   ["admin", "/admin", "Admin"],

@@ -29,7 +29,7 @@ async function mockRole(page: Page, role: keyof typeof roles) {
 }
 
 for (const role of Object.keys(roles) as (keyof typeof roles)[]) {
-  test(`${role}: denied pages explain access and readable verification stays available`, async ({page, context, baseURL}) => {
+  test(`${role}: denied pages explain access and retired menus stay hidden`, async ({page, context, baseURL}) => {
     await context.addCookies([{name: "te_session", value: "ui-test", url: baseURL!}, {name: "NEXT_LOCALE", value: "en", url: baseURL!}]);
     const {permissions, requested} = await mockRole(page, role);
     const hydrationErrors: string[] = [];
@@ -40,7 +40,6 @@ for (const role of Object.keys(roles) as (keyof typeof roles)[]) {
     for (const [path, allowed] of [
       ["/suppliers", permissions.includes("suppliers.scorecard")],
       ["/audit", permissions.includes("audit.read")],
-      ["/benchmark", permissions.includes("benchmark.read")],
       ["/admin", permissions.includes("users.manage") || permissions.includes("profiles.write")],
       ["/inspections/restricted-test/cutting", permissions.includes("cutting.read")],
     ] as const) {
@@ -53,15 +52,9 @@ for (const role of Object.keys(roles) as (keyof typeof roles)[]) {
       await expect(page.locator("main canvas, main form")).toHaveCount(0);
       expect(requested, `denied page ${path} must not query its data`).toEqual([]);
     }
-    await page.goto("/verification");
-    await expect(page.getByTestId("verification-workbench")).toBeVisible();
-    if (permissions.includes("verification.run")) {
-      await expect(page.getByTestId("evaluation-run")).toBeVisible();
-      await expect(page.getByTestId("permission-notice")).toHaveCount(0);
-    } else {
-      await expect(page.getByTestId("permission-notice")).toContainText("can view results but cannot run");
-      await expect(page.getByTestId("evaluation-run")).toHaveCount(0);
-    }
+    await page.goto("/about");
+    await expect(page.getByTestId("current-user")).toBeVisible();
+    await expect(page.locator('a[href="/benchmark"], a[href="/verification"]')).toHaveCount(0);
     expect(hydrationErrors).toEqual([]);
   });
 }
@@ -86,3 +79,12 @@ test("Bangla permission notice offers a usable destination", async ({page, conte
   await expect(notice).toContainText("এই পেজ দেখার অনুমতি নেই");
   await expect(notice.getByRole("link")).toHaveAttribute("href", "/lots");
 });
+
+for (const path of ["/benchmark", "/verification"]) {
+  test(`the retired ${path} route returns 404 even for an admin`, async ({page, context, baseURL}) => {
+    await context.addCookies([{name: "te_session", value: "ui-test", url: baseURL!}]);
+    await mockRole(page, "admin");
+    const response = await page.goto(path);
+    expect(response?.status()).toBe(404);
+  });
+}

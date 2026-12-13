@@ -1,5 +1,5 @@
 /*
- * Fabric skin for the Benchmark, Mill scorecards, Change ledger and Admin screens (root class
+ * Fabric skin for the Mill scorecards, Change ledger and Admin screens (root class
  * .te-screen, see components/screenKit.tsx). Builds on the variables in fabric.css and leaves that
  * file untouched. Plain CSS (no Tailwind layer) so it sits on top of utility classes.
  */
