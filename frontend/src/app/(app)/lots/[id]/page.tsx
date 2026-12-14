@@ -5,12 +5,14 @@ import { useFormatter, useTranslations } from "next-intl";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Fragment, useState } from "react";
+import { RequestError } from "@/components/RequestError";
+import { useBi } from "@/components/screenKit";
 import { SampleBadge } from "@/components/badges";
 import { Button, inputClass } from "@/components/form";
 import { ClaimPackButton } from "@/components/ClaimPackButton";
-import { EditRollForm, RollFieldSuggestions, RollRegistration } from "@/components/RollRegistration";
+import { CorrectionReview, EditRollForm, RollFieldSuggestions, RollRegistration } from "@/components/RollRegistration";
 import { api, hasPerm, type LotVerdict } from "@/lib/api/client";
-import { errorDetail, useInspections, useLot, useLotRolls, useLotVerdict, useMe, useSampling } from "@/lib/api/hooks";
+import { errorDetail, useLot, useLotRolls, useLotVerdict, useMe } from "@/lib/api/hooks";
 import styles from "./lot.module.css";
 
 const DECISION_STYLE: Record<string, string> = {
@@ -20,20 +22,58 @@ const DECISION_STYLE: Record<string, string> = {
 };
 
 const VERDICT_STYLE: Record<string, string> = {
-  PENDING_SAMPLE: "te-lot-verdict--pending",
+  PENDING_ROLLS: "te-lot-verdict--pending",
   ACCEPT: "te-lot-verdict--accept",
   ACCEPT_WITH_REJECTS: "te-lot-verdict--review",
   HOLD_INSPECT_ALL: "te-lot-verdict--hold",
   REJECT: "te-lot-verdict--reject",
 };
-const LOT_DECISIONS = ["ACCEPT", "ACCEPT_WITH_REJECTS", "REJECT", "INSPECT_ALL"] as const;
+const LOT_DECISIONS = ["ACCEPT", "ACCEPT_WITH_REJECTS", "REJECT"] as const;
 const isAcceptance = (decision: string) => decision === "ACCEPT" || decision === "ACCEPT_WITH_REJECTS";
 
+function RollProgress({ verdict: v }: { verdict: LotVerdict }) {
+  const bi = useBi();
+  const format = useFormatter();
+  const signed = v.rolls.filter(r => r.final_verdict);
+  const pct = v.total_rolls ? Math.floor(1000 * v.inspected / v.total_rolls) / 10 : 0;
+  const stats = [
+    [bi("Total rolls", "মোট রোল"), v.total_rolls],
+    [bi("Registered", "নিবন্ধিত"), v.rolls.length],
+    [bi("Inspected", "পরীক্ষিত"), v.inspected],
+    [bi("Left to inspect", "পরীক্ষা বাকি"), v.total_rolls - v.inspected],
+    [bi("Awaiting QC", "QC সিদ্ধান্ত বাকি"), Math.max(0, v.inspected - signed.length)],
+    [bi("Accepted", "গৃহীত"), signed.filter(r => r.final_verdict === "ACCEPT").length],
+    [bi("With claim", "ক্লেইমসহ গৃহীত"), signed.filter(r => r.final_verdict === "ACCEPT_WITH_CLAIM").length],
+    [bi("Rejected", "বাতিল"), signed.filter(r => r.final_verdict === "REJECT").length],
+  ] as const;
+  return (
+    <section data-testid="roll-progress" className="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-semibold">{bi("Roll inspection progress", "রোল পরীক্ষার অগ্রগতি")}</h2>
+        <span className="font-semibold text-brand-teal">{format.number(pct)}%</span>
+      </div>
+      <div role="progressbar" aria-label={bi("Inspected", "পরীক্ষিত")} aria-valuenow={pct} className="h-2 overflow-hidden rounded-full bg-slate-200">
+        <div className="h-full rounded-full bg-brand-teal" style={{ width: pct + "%" }} />
+      </div>
+      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {stats.map(([label, count], index) => (
+          <div key={label} className={index < 4 ? "rounded-lg bg-slate-50 p-3" : "rounded-lg border border-slate-200 p-3"}>
+            <dt className="text-sm text-slate-600">{label}</dt>
+            <dd className="mt-1 text-xl font-bold tabular-nums">{format.number(count)}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
 /** The lot verdict from the rolls inspected so far, and the supervisor's decision on the delivery. */
-function LotVerdictCard({ lotId, verdict: v, canDecide, canClaim }: {
-  lotId: string; verdict?: LotVerdict; canDecide: boolean; canClaim: boolean;
+function LotVerdictCard({ lotId, verdict: v, canDecide, canClaim, hasCorrection }: {
+  lotId: string; verdict?: LotVerdict; canDecide: boolean; canClaim: boolean; hasCorrection: boolean;
 }) {
   const t = useTranslations("lotVerdict");
+  const bi = useBi();
+  const [version, setVersion] = useState("");
   const format = useFormatter();
   const queryClient = useQueryClient();
   const [decision, setDecision] = useState<(typeof LOT_DECISIONS)[number] | "">("");
@@ -44,10 +84,11 @@ function LotVerdictCard({ lotId, verdict: v, canDecide, canClaim }: {
   const d = v.decision;
   const inspectionRequested = d?.decision === "INSPECT_ALL";
   const canRecord = canDecide && (!d || inspectionRequested);
-  const allDecided = v.rolls.length >= v.total_rolls && v.rolls.every((roll) => !!roll.final_verdict);
+  const canReject = v.can_reject ?? v.inspected === v.total_rolls;
+  const allDecided = !hasCorrection && v.rolls.length >= v.total_rolls && v.rolls.every((roll) => !!roll.final_verdict);
 
   async function record() {
-    if (busy || !canRecord || !decision || (isAcceptance(decision) && !allDecided)) return;
+    if (busy || !canRecord || !decision || (isAcceptance(decision) ? !allDecided : !canReject)) return;
     setBusy(true);
     setError(null);
     try {
@@ -77,7 +118,7 @@ function LotVerdictCard({ lotId, verdict: v, canDecide, canClaim }: {
 
   const displayedStatus = d
     ? d.decision === "INSPECT_ALL" ? "HOLD_INSPECT_ALL" : d.decision
-    : "PENDING_SAMPLE";
+    : "PENDING_ROLLS";
   const displayedLabel = d
     ? t("recordedDecision", { decision: t(`decisions.${d.decision}`) })
     : t("awaitingDecision");
@@ -89,24 +130,19 @@ function LotVerdictCard({ lotId, verdict: v, canDecide, canClaim }: {
           {displayedLabel}
         </span>
       </div>
-      <p className="text-sm">
-        {t("summary", {
-          inspected: v.inspected,
-          total: v.total_rolls,
-          required: v.required_sample,
-          failed: v.failed,
-          pct: v.fail_pct,
-        })}
-      </p>
-      {!d && <p className="text-sm" data-testid="lot-system-recommendation">
+      {!d && v.inspected === v.total_rolls && <p className="text-sm" data-testid="lot-system-recommendation">
         {t("systemRecommendation", { recommendation: t(`status.${v.status}`) })}
       </p>}
-      <p className="text-sm text-(--te-ink-soft)">
-        {t("rules", { hold: v.rules.hold_if_fail_pct_over, reject: v.rules.reject_if_fail_pct_over })}
-      </p>
       {canClaim && (
-        <div className="flex flex-wrap items-center gap-2">
-          <ClaimPackButton lotId={lotId} disabled={!v.claim_eligible} testId="lot-claim-pack"/>
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 p-3" data-testid="claim-versions">
+          {!!v.claim_versions?.length && <label className="text-sm font-medium">
+            {bi("Evidence for the recorded decision", "সংরক্ষিত সিদ্ধান্তের প্রমাণ")}
+            <select value={version} onChange={event => setVersion(event.target.value)} className={inputClass}>
+              <option value="">{bi("Latest evidence", "সর্বশেষ প্রমাণ")}</option>
+              {v.claim_versions.map(n => <option value={n} key={n}>{bi("Saved version", "সংরক্ষিত সংস্করণ")} {format.number(n)}</option>)}
+            </select>
+          </label>}
+          <ClaimPackButton key={version} lotId={lotId} version={version} disabled={!v.claim_eligible && !version} testId="lot-claim-pack"/>
           <span className="text-xs opacity-80">{t("claimPackHint")}</span>
         </div>
       )}
@@ -124,13 +160,13 @@ function LotVerdictCard({ lotId, verdict: v, canDecide, canClaim }: {
             {!inspectionRequested && <span className="block text-(--te-ink-soft)">{t("decisionFinal")}</span>}
           </p>
         ) : (
-          <p className="text-sm text-(--te-ink-soft)">{v.status === "PENDING_SAMPLE" ? t("waitSample") : t("noDecision")}</p>
+          <p className="text-sm text-(--te-ink-soft)">{t("noDecision")}</p>
         )}
-        {canRecord && !allDecided && <p className="text-sm text-(--te-ink-soft)">{t("waitRollDecisions")}</p>}
+        {canRecord && !allDecided && <p className="text-sm text-(--te-ink-soft)">{hasCorrection ? bi("Review the pending correction before acceptance.", "গ্রহণের আগে সংশোধনের অনুরোধ যাচাই করুন।") : t("waitRollDecisions")}</p>}
         {d && isAcceptance(d.decision) && !allDecided && (
           <p className="text-sm text-(--te-ink-soft)">{t("acceptedWithPendingRolls")}</p>
         )}
-        {canRecord && v.status !== "PENDING_SAMPLE" && (
+        {canRecord && (allDecided || canReject) && (
           <div className="mt-2 flex flex-wrap items-end gap-2">
             <select
               value={decision}
@@ -140,8 +176,8 @@ function LotVerdictCard({ lotId, verdict: v, canDecide, canClaim }: {
               data-testid="lot-decision-choice"
             >
               <option value="">—</option>
-              {LOT_DECISIONS.filter((x) => !inspectionRequested || x !== "INSPECT_ALL").map((x) => (
-                <option key={x} value={x} disabled={isAcceptance(x) && !allDecided}>
+              {LOT_DECISIONS.map((x) => (
+                <option key={x} value={x} disabled={isAcceptance(x) ? !allDecided : !canReject}>
                   {t(`decisions.${x}`)}
                 </option>
               ))}
@@ -155,7 +191,7 @@ function LotVerdictCard({ lotId, verdict: v, canDecide, canClaim }: {
               data-testid="lot-decision-reason"
               maxLength={1000}
             />
-            <Button onClick={() => void record()} disabled={busy || !decision || reason.trim().length < 3 || (isAcceptance(decision) && !allDecided)}>
+            <Button onClick={() => void record()} disabled={busy || !decision || reason.trim().length < 3 || (isAcceptance(decision) ? !allDecided : !canReject)}>
               {t("record")}
             </Button>
           </div>
@@ -172,20 +208,19 @@ export default function LotDetailPage() {
   const format = useFormatter();
   const queryClient = useQueryClient();
   const { data: me } = useMe();
-  const { data: lot, isLoading } = useLot(id);
-  const { data: rolls } = useLotRolls(id);
-  const { data: sampling } = useSampling(id);
-  const { data: verdict } = useLotVerdict(id);
-  const { data: inspections } = useInspections({ limit: 500 });
+  const bi = useBi();
+  const lotQuery = useLot(id);
+  const rollQuery = useLotRolls(id);
+  const verdictQuery = useLotVerdict(id);
+  const { data: lot, isLoading } = lotQuery;
+  const { data: rolls } = rollQuery;
+  const { data: verdict } = verdictQuery;
   const [editing, setEditing] = useState<string | null>(null);
-  // Latest inspection per roll (the list is newest first).
-  const latest = new Map<string, NonNullable<typeof inspections>[number]>();
-  for (const i of inspections ?? []) if (!latest.has(i.roll_id)) latest.set(i.roll_id, i);
   const finalizedRolls = new Map(verdict?.rolls.map((roll) => [roll.roll_id, roll]));
 
   const refresh = () =>
     Promise.all(
-      [["lot", id], ["lot-rolls", id], ["lot-sampling", id], ["lot-verdict", id], ["lots"], ["registration-suggestions"]].map((queryKey) =>
+      [["lot", id], ["lot-rolls", id], ["scorecards"], ["inspections"], ["cutting-work"], ["lot-verdict", id], ["lots"], ["registration-suggestions"]].map((queryKey) =>
         queryClient.invalidateQueries({ queryKey }),
       ),
     );
@@ -195,6 +230,7 @@ export default function LotDetailPage() {
     setTimeout(refresh, 1500); // label_printed_at is set when the PDF is generated
   }
 
+  if (lotQuery.error && !lot) return <RequestError error={lotQuery.error} retry={lotQuery.refetch} />;
   if (isLoading) return <p className="text-slate-500">{t("common.loading")}</p>;
   if (!lot) return <p className="text-red-700">{t("common.error")}</p>;
 
@@ -228,24 +264,15 @@ export default function LotDetailPage() {
         )}
       </div>
 
-      <LotVerdictCard lotId={lot.id} verdict={verdict} canDecide={canDecide} canClaim={hasPerm(me, "claims.write")} />
+      {lotQuery.error && <RequestError error={lotQuery.error} retry={lotQuery.refetch} />}
+      {verdictQuery.error && <RequestError error={verdictQuery.error} retry={verdictQuery.refetch} />}
+      {verdict && <RollProgress verdict={verdict} />}
+      <LotVerdictCard lotId={lot.id} verdict={verdict} canDecide={canDecide && !!rolls && !rollQuery.error && !verdictQuery.error}
+        hasCorrection={!!rolls?.some(roll => roll.pending_correction)} canClaim={hasPerm(me, "claims.write")} />
 
-      {sampling && (
-        <section className="rounded-lg border border-teal-200 bg-teal-50 p-4" data-testid="sampling">
-          <h2 className="font-semibold text-teal-900">{t("lots.sampling")}</h2>
-          <p className="text-teal-900">
-            {t("lots.samplingText", {
-              count: sampling.suggested_count,
-              total: sampling.total_rolls,
-              pct: sampling.sampling_pct,
-            })}
-          </p>
-          <p className="text-xs text-teal-800">{t("lots.millHistory", { count: sampling.mill_recent_rolls })}</p>
-        </section>
-      )}
-
+      {rollQuery.error && <RequestError error={rollQuery.error} retry={rollQuery.refetch} />}
       <section className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-        {!rolls?.length ? (
+        {rollQuery.isPending ? <p className="p-4">{t("common.loading")}</p> : rollQuery.error && !rolls ? null : !rolls?.length ? (
           <p className="p-4 text-slate-500">{t("lots.noRolls")}</p>
         ) : (
           <table className="min-w-full text-sm" data-testid="rolls-table">
@@ -266,7 +293,7 @@ export default function LotDetailPage() {
               {rolls.map((r) => (
                 <Fragment key={r.id}>
                   <tr className="border-t border-slate-100">
-                    <td className="break-all px-3 py-2 font-mono font-semibold">{r.roll_code}</td>
+                    <td className="break-all px-3 py-2 font-mono font-semibold">{r.roll_code}{r.revision > 1 && <span className="ml-2 text-xs">v{r.revision}</span>}</td>
                     <td className="px-3 py-2 font-mono">{r.declared_length_yd}</td>
                     <td className="px-3 py-2 font-mono">{r.declared_width_in}</td>
                     <td className="px-3 py-2">{r.dye_lot ?? t("common.dash")}</td>
@@ -285,16 +312,18 @@ export default function LotDetailPage() {
                     </td>
                     <td className="px-3 py-2">
                       {(() => {
-                        const i = latest.get(r.id);
-                        if (!i) return t("common.dash");
-                        const open = ["created", "running", "paused", "interrupted"].includes(i.status);
+                        const i = finalizedRolls.get(r.id);
+                        if (r.open_inspection_id && r.open_status) return (
+                          <Link href={`/inspect/${r.open_inspection_id}`} className="text-brand-blue hover:underline">
+                            {t(`istatus.${r.open_status}`)}
+                          </Link>
+                        );
+                        if (!i?.inspection_id) return r.revision > 1
+                          ? bi("Reinspection required", "পুনরায় পরীক্ষা প্রয়োজন") : t("common.dash");
                         return (
-                          <Link
-                            href={open ? `/inspect/${i.id}` : `/inspections/${i.id}`}
-                            className="text-brand-blue hover:underline"
-                          >
-                            {i.system_verdict ? t(`verdicts.${i.system_verdict}`) : t(`istatus.${i.status}`)}
-                            {i.points_per_100 !== null && i.points_per_100 !== undefined && ` · ${i.points_per_100.toFixed(2)}`}
+                          <Link href={`/inspections/${i.inspection_id}`} className="text-brand-blue hover:underline">
+                            {i.system_verdict ? t(`verdicts.${i.system_verdict}`) : t("istatus.completed")}
+                            {i.points_per_100 != null && ` · ${i.points_per_100.toFixed(2)}`}
                           </Link>
                         );
                       })()}
@@ -323,10 +352,17 @@ export default function LotDetailPage() {
                       })()}
                     </td>
                     {canWriteRolls && <td className="px-3 py-2">
-                      <Button variant="secondary" onClick={() => setEditing(r.id)}>{t("lots.editRoll")}</Button>
+                      {!r.pending_correction && <Button variant="secondary" onClick={() => setEditing(r.id)}>
+                        {r.edit_locked ? bi("Request correction", "সংশোধনের অনুরোধ") : t("lots.editRoll")}
+                      </Button>}
                     </td>}
                   </tr>
-                  {canWriteRolls && editing === r.id && <tr className="border-t border-slate-100 bg-slate-50">
+                  {r.pending_correction && (canWriteRolls || canDecide) && <tr>
+                    <td colSpan={canWriteRolls ? 9 : 8} className="p-3">
+                      <CorrectionReview rollId={r.id} correction={r.pending_correction} canDecide={canDecide} onSaved={refresh} />
+                    </td>
+                  </tr>}
+                  {canWriteRolls && !r.pending_correction && editing === r.id && <tr className="border-t border-slate-100 bg-slate-50">
                     <td colSpan={9} className="px-3 py-3">
                       <EditRollForm roll={r} onSaved={refresh} onCancel={() => setEditing(null)} />
                     </td>
@@ -339,7 +375,7 @@ export default function LotDetailPage() {
       </section>
 
       {canWriteRolls && <RollFieldSuggestions />}
-      {canWriteRolls && !isAcceptance(verdict?.decision?.decision ?? "") && (
+      {canWriteRolls && rolls && verdict && !isAcceptance(verdict?.decision?.decision ?? "") && (
         <RollRegistration lotId={lot.id} declared={lot.declared_rolls} registered={lot.rolls_registered}
           registeredNumbers={rolls?.map(roll => roll.mill_roll_no) ?? []}
           allowVideos={process.env.NEXT_PUBLIC_ROLL_VIDEO_UPLOADS !== "false"} onSaved={refresh} />

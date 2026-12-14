@@ -7,8 +7,8 @@ const LOT: Lot = {
   id: "challan-1", challan_no: "CH-042",
   supplier: { id: "mill", name: "Mill", is_sample_data: false }, buyer: { id: "buyer", name: "Buyer", is_sample_data: false },
   order_ref: "PO-9", fabric_type: "Twill", colour: "Navy", received_at: "2026-10-04", declared_rolls: 2,
-  status: "registered", lot_verdict: null, is_sample_data: false, rolls_registered: 0, created_at: "2026-10-04T00:00:00Z",
-  declared_total_yd: null, rule_profile: null, sampling_pct: 10,
+  status: "registered", lot_verdict: null, is_sample_data: false, rolls_registered: 0, rolls_inspected: 0, rolls_decided: 0, created_at: "2026-10-04T00:00:00Z",
+  declared_total_yd: null, rule_profile: null, sampling_pct: 100,
 };
 type Roll = components["schemas"]["RollListItem"];
 const video = (name: string) => ({ name, mimeType: "video/mp4", buffer: Buffer.from("1234ftyp") });
@@ -24,7 +24,7 @@ async function mockReceiving(page: Page, role: string, inspected = false) {
   if (canInspect) permissions.push("workflow.notifications.read");
   if (role === "qc_supervisor" || role === "admin") permissions.push("verdict.decide");
   const rolls: Roll[] = inspected ? [{
-    id: "roll-1", lot_id: LOT.id, roll_code: "TE-000001", mill_roll_no: "M-77", declared_length_yd: 112,
+    id: "roll-1", revision: 1, edit_locked: true, lot_id: LOT.id, roll_code: "TE-000001", mill_roll_no: "M-77", declared_length_yd: 112,
     declared_width_in: 60, dye_lot: "D-8", supervisor_decision: "ACCEPT_WITH_CLAIM", status: "inspected",
     selected_for_inspection: false, is_sample_data: false, gsm: null, label_printed_at: null,
   }] : [];
@@ -74,7 +74,7 @@ async function mockReceiving(page: Page, role: string, inspected = false) {
       const body = route.request().postDataJSON() as { rolls: (RollCreate & { upload_id: string })[] };
       expect(new Set(body.rolls.map((item) => item.upload_id)).size).toBe(body.rolls.length);
       rolls.push(...body.rolls.map((roll, index): Roll => ({
-        ...roll, id: `roll-${index + 1}`, lot_id: LOT.id,
+        ...roll, revision: 1, edit_locked: false, id: `roll-${index + 1}`, lot_id: LOT.id,
         roll_code: uploadTemplates.get(roll.upload_id)!.replace("{roll_number}", roll.mill_roll_no),
         supervisor_decision: null, status: "registered", selected_for_inspection: false, is_sample_data: false,
         dye_lot: roll.dye_lot ?? null, gsm: roll.gsm ?? null, label_printed_at: null,
@@ -87,10 +87,10 @@ async function mockReceiving(page: Page, role: string, inspected = false) {
       return route.fulfill({ json: rolls[0] });
     }
     if (path.endsWith("/verdict")) return route.fulfill({ json: {
-      status: inspected ? "HOLD_INSPECT_ALL" : "PENDING_SAMPLE", inspected: inspected ? 1 : 0, total_rolls: 2,
-      required_sample: 1, failed: inspected ? 1 : 0, fail_pct: inspected ? 100 : 0, decision: null,
+      status: "PENDING_ROLLS", can_reject: inspected, inspected: inspected ? 1 : 0, total_rolls: 2,
+      required_sample: 2, failed: inspected ? 1 : 0, fail_pct: inspected ? 100 : 0, decision: null,
       rules: { hold_if_fail_pct_over: 20, reject_if_fail_pct_over: 50 },
-      rolls: rolls.map((roll) => ({ final_verdict: roll.supervisor_decision })),
+      rolls: rolls.map((roll) => ({ roll_id: roll.id, inspection_id: inspected ? "inspection-1" : null, system_verdict: inspected ? "FAIL" : null, final_verdict: roll.supervisor_decision })),
     } });
     if (path === "/api/v1/inspections") return route.fulfill({ json: inspected ? [
       { id: "inspection-1", roll_id: "roll-1", roll_code: "TE-000001", system_verdict: "FAIL", status: "completed",
@@ -105,6 +105,48 @@ test.describe("Receiving handoff", () => {
   test.beforeEach(async ({ context, baseURL }) => {
     await context.addCookies([{ name: "te_session", value: "ui-test", url: baseURL! },
       { name: "NEXT_LOCALE", value: "en", url: baseURL! }]);
+  });
+
+  test("a failed list distinguishes denial from temporary failure and preserves the delivery draft", async ({ page }) => {
+    await mockReceiving(page, "store_incharge");
+    let status = 403;
+    let requests = 0;
+    await page.route(/\/api\/v1\/lots\?/, route => {
+      requests++;
+      return status ? route.fulfill({ status, json: { detail: "unavailable" } }) : route.fallback();
+    });
+    await page.goto("/lots");
+    const notice = page.getByTestId("request-error");
+    await expect(notice).toContainText("permission");
+    expect(requests).toBe(1);
+    await page.getByRole("button", { name: "New delivery" }).click();
+    const draft = page.locator("input[list=lot-challan-suggestions]");
+    await draft.fill("CH-DRAFT");
+    status = 503;
+    await page.getByRole("searchbox").fill("CH-042");
+    await page.getByRole("button", { name: "Apply filters" }).click();
+    await expect(notice).toContainText("HTTP 503");
+    expect(requests).toBe(3);
+    status = 0;
+    await notice.getByRole("button").click();
+    await expect(page.getByRole("link", { name: "CH-042" })).toBeVisible();
+    await expect(draft).toHaveValue("CH-DRAFT");
+  });
+
+  test("new deliveries use the Dhaka date at the UTC day boundary", async ({ page }) => {
+    await mockReceiving(page, "store_incharge");
+    await page.clock.setFixedTime(new Date("2026-12-13T18:05:00Z"));
+    await page.goto("/lots");
+    await page.getByRole("button", { name: "New delivery" }).click();
+    await expect(page.getByLabel("Received on")).toHaveValue("2026-12-14");
+  });
+
+  test("a failed session query can be retried", async ({ page }) => {
+    await mockReceiving(page, "store_incharge");
+    await page.route("**/api/v1/auth/me", route => route.fulfill({ status: 503 }), { times: 1 });
+    await page.goto("/lots");
+    await page.getByTestId("request-error").getByRole("button").click();
+    await expect(page.getByRole("link", { name: "CH-042" })).toBeVisible();
   });
 
   test("saved suggestions, video limit, required roll details, and edits", async ({ page }) => {
@@ -209,6 +251,9 @@ test.describe("Receiving handoff", () => {
     await expect(page.getByRole("link", { name: "CH-042" })).toBeVisible();
     await expect(page.getByRole("columnheader", { name: "Actions" })).toHaveCount(0);
     await page.getByRole("link", { name: "CH-042" }).click();
+    await expect(page.getByTestId("roll-progress")).toContainText("50%");
+    await expect(page.getByTestId("sampling")).toHaveCount(0);
+    await expect(page.getByTestId("lot-system-recommendation")).toHaveCount(0);
     const rolls = page.getByTestId("rolls-table");
     await expect(rolls.getByRole("columnheader", { name: "Supervisor Decision" })).toBeVisible();
     await expect(rolls.getByRole("link", { name: /FAIL/i })).toBeVisible();

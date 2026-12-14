@@ -40,9 +40,11 @@ export interface Dashboard {
 
 export async function request<T>(url: string, body?: unknown, method = "POST"): Promise<T> {
   const response = await fetch(url, {credentials: "same-origin", method: body === undefined ? "GET" : method,
+    signal: body === undefined ? AbortSignal.timeout(20_000) : undefined,
     headers: body === undefined ? undefined : {"Content-Type": "application/json"},
     body: body === undefined ? undefined : JSON.stringify(body)});
-  const data = await response.json();
+  const data = await response.json().catch(() => null);
+  if (response.ok && data === null) throw new ApiError(502, "Invalid response");
   if (!response.ok) throw new ApiError(response.status, errorDetail(data, response.status));
   return data as T;
 }

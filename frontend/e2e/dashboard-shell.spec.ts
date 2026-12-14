@@ -103,7 +103,8 @@ test("dashboard renders loading placeholders, empty results and request failure"
   await page.goto("/dashboard");
   await expect(page.getByLabel("Mill", { exact: true })).toBeEnabled();
   await page.locator("#inspection-date").fill("2020-01-01");
-  await expect(page.locator("main").getByRole("alert")).toHaveText("Dashboard could not be loaded.", { timeout: 30000 });
+  await expect(page.locator("main").getByRole("alert")).toContainText("HTTP 503", { timeout: 30000 });
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
   await page.unroute(dashboard);
   await page.reload();
   await expect(page.getByLabel("Mill", { exact: true })).toBeEnabled();

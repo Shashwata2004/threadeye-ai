@@ -1,5 +1,7 @@
 "use client";
 
+import { RequestError } from "@/components/RequestError";
+
 import { useBi } from "@/components/screenKit";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
@@ -54,10 +56,10 @@ export default function LiveInspectionPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { data: me } = useMe();
-  const { data: insp, refetch: refetchInsp } = useInspection(id);
-  const { data: track, error: trackError } = useTrack(id);
-  const { data: plan } = usePlan(id);
-  const { data: fetched } = useDefects(id);
+  const { data: insp, error: inspError, refetch: refetchInsp } = useInspection(id);
+  const { data: track, error: trackError, refetch: retryTrack } = useTrack(id);
+  const { data: plan, error: planError, refetch: retryPlan } = usePlan(id);
+  const { data: fetched, error: defectsError, refetch: retryDefects } = useDefects(id);
   // Decisions still saving: the card keeps the inspector's choice even if the list is fetched again in
   // the meantime (over a slow link the server answers with the old state for a few seconds).
   const [edits, setEdits] = useState<ReadonlyMap<string, Partial<Defect>>>(new Map());
@@ -734,6 +736,7 @@ export default function LiveInspectionPage() {
   }, [queue, selected, canDecide, canRun, rejectFor, decide, togglePlay]);
 
   // ------------------------------------------------------------------------- render
+  if (inspError && !insp) return <RequestError error={inspError} retry={refetchInsp} />;
   if (!insp) return <p className="text-slate-500">{t("common.loading")}</p>;
   if (insp.finalized_at) {
     return (
@@ -745,7 +748,9 @@ export default function LiveInspectionPage() {
       </div>
     );
   }
-  if (trackError) return <p className="text-red-700">{t("live.videoMissing", { id: insp.dataset_id ?? "" })}</p>;
+  if (trackError) return <RequestError error={trackError} retry={retryTrack} />;
+  if (planError) return <RequestError error={planError} retry={retryPlan} />;
+  if (defectsError && !fetched) return <RequestError error={defectsError} retry={retryDefects} />;
   if (!track) return <p className="text-slate-500">{t("common.loading")}</p>;
 
   const status = insp.status;

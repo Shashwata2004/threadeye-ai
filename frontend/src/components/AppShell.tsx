@@ -12,6 +12,7 @@ import { HomeIcon } from "@/components/home/HomeIcon";
 import { LanguageToggle } from "@/components/LanguageToggle";
 import { ThemeToggle, useTheme } from "@/components/ThemeToggle";
 import { api, hasPerm } from "@/lib/api/client";
+import { RequestError } from "./RequestError";
 import { useMe } from "@/lib/api/hooks";
 import { canOpenPage, pageAccess } from "@/lib/pageAccess";
 import { PermissionNotice } from "@/components/PermissionNotice";
@@ -51,7 +52,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const queryClient = useQueryClient();
-  const { data: me, isLoading } = useMe();
+  const { data: me, isLoading, error, refetch } = useMe();
   const theme = useTheme();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -89,6 +90,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     router.replace("/login");
   }
 
+  if (error && !me) return <main className="mx-auto max-w-lg p-8"><RequestError error={error} retry={refetch} /></main>;
   if (isLoading || !me) {
     return <div className="p-8 text-slate-500">{t("common.loading")}</div>;
   }

@@ -798,7 +798,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Lots */
+        /**
+         * List Lots
+         * @description Filter deliveries and return the total before pagination in X-Total-Count.
+         */
         get: operations["list_lots_api_v1_lots_get"];
         put?: never;
         /** Create Lot */
@@ -1054,6 +1057,40 @@ export interface paths {
         get: operations["roll_label_pdf_api_v1_rolls__roll_id__label_pdf_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rolls/{roll_id}/corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Request Correction */
+        post: operations["request_correction_api_v1_rolls__roll_id__corrections_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rolls/{roll_id}/corrections/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Review Correction */
+        post: operations["review_correction_api_v1_rolls__roll_id__corrections_review_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1827,6 +1864,46 @@ export interface components {
              */
             classes_always: string[];
         };
+        /** CorrectionIn */
+        CorrectionIn: {
+            /** Mill Roll No */
+            mill_roll_no: string;
+            /** Dye Lot */
+            dye_lot?: string | null;
+            /** Declared Length Yd */
+            declared_length_yd: number;
+            /** Declared Width In */
+            declared_width_in: number;
+            /** Reason */
+            reason: string;
+        };
+        /** CorrectionOut */
+        CorrectionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            before: components["schemas"]["RollDetails"];
+            proposed: components["schemas"]["RollDetails"];
+            /** Reason */
+            reason: string;
+            /**
+             * Requested At
+             * Format: date-time
+             */
+            requested_at: string;
+        };
+        /** CorrectionReview */
+        CorrectionReview: {
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /** Approve */
+            approve: boolean;
+        };
         /** CuttingNotificationOut */
         CuttingNotificationOut: {
             /** Id */
@@ -2554,7 +2631,7 @@ export interface components {
             /** Decided At */
             decided_at: string | null;
             /** Lot Verdict */
-            lot_verdict: ("PENDING_SAMPLE" | "ACCEPT" | "HOLD_INSPECT_ALL" | "ACCEPT_WITH_REJECTS" | "REJECT") | null;
+            lot_verdict: ("PENDING_ROLLS" | "PENDING_SAMPLE" | "ACCEPT" | "HOLD_INSPECT_ALL" | "ACCEPT_WITH_REJECTS" | "REJECT") | null;
         };
         /** LotOut */
         LotOut: {
@@ -2588,12 +2665,22 @@ export interface components {
             /** Status */
             status: string;
             /** Lot Verdict */
-            lot_verdict: ("PENDING_SAMPLE" | "ACCEPT" | "HOLD_INSPECT_ALL" | "ACCEPT_WITH_REJECTS" | "REJECT") | null;
+            lot_verdict: ("PENDING_ROLLS" | "PENDING_SAMPLE" | "ACCEPT" | "HOLD_INSPECT_ALL" | "ACCEPT_WITH_REJECTS" | "REJECT") | null;
             /**
              * Decision
              * @description Recorded challan decision or full inspection instruction.
              */
             decision?: ("ACCEPT" | "ACCEPT_WITH_REJECTS" | "REJECT" | "INSPECT_ALL") | null;
+            /**
+             * Rolls Inspected
+             * @default 0
+             */
+            rolls_inspected: number;
+            /**
+             * Rolls Decided
+             * @default 0
+             */
+            rolls_decided: number;
             /** Rolls Registered */
             rolls_registered: number;
             /** Is Sample Data */
@@ -2675,7 +2762,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "PENDING_SAMPLE" | "ACCEPT" | "HOLD_INSPECT_ALL" | "ACCEPT_WITH_REJECTS" | "REJECT";
+            status: "PENDING_ROLLS" | "PENDING_SAMPLE" | "ACCEPT" | "HOLD_INSPECT_ALL" | "ACCEPT_WITH_REJECTS" | "REJECT";
             /** Required Sample */
             required_sample: number;
             /** Inspected */
@@ -2690,6 +2777,13 @@ export interface components {
             /** Rolls */
             rolls: components["schemas"]["LotRollVerdict"][];
             decision: components["schemas"]["LotDecisionOut"] | null;
+            /**
+             * Can Reject
+             * @default false
+             */
+            can_reject: boolean;
+            /** Claim Versions */
+            claim_versions?: number[];
             /**
              * Claim Eligible
              * @default false
@@ -3167,6 +3261,21 @@ export interface components {
             label_printed_at: string | null;
             /** Is Sample Data */
             is_sample_data: boolean;
+            /** Open Inspection Id */
+            open_inspection_id?: string | null;
+            /** Open Status */
+            open_status?: string | null;
+            /**
+             * Revision
+             * @default 1
+             */
+            revision: number;
+            /**
+             * Edit Locked
+             * @default false
+             */
+            edit_locked: boolean;
+            pending_correction?: components["schemas"]["CorrectionOut"] | null;
             /** Supervisor Decision */
             supervisor_decision: string | null;
         };
@@ -5482,6 +5591,15 @@ export interface operations {
         parameters: {
             query?: {
                 include_archived?: boolean;
+                limit?: number;
+                offset?: number;
+                q?: string;
+                supplier_id?: string | null;
+                buyer_id?: string | null;
+                date_from?: string | null;
+                date_to?: string | null;
+                progress?: ("pending" | "complete" | "awaiting_qc" | "decided") | null;
+                sort?: "newest" | "oldest" | "challan" | "received";
             };
             header?: never;
             path?: never;
@@ -6039,6 +6157,76 @@ export interface operations {
                 };
                 content: {
                     "application/pdf": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    request_correction_api_v1_rolls__roll_id__corrections_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roll_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorrectionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorrectionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_correction_api_v1_rolls__roll_id__corrections_review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roll_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorrectionReview"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RollOut"];
                 };
             };
             /** @description Validation Error */
@@ -6716,7 +6904,9 @@ export interface operations {
     };
     claim_pack_api_v1_lots__lot_id__claim_pack_zip_get: {
         parameters: {
-            query?: never;
+            query?: {
+                version?: number | null;
+            };
             header?: never;
             path: {
                 lot_id: string;

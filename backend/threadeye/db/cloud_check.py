@@ -33,6 +33,8 @@ EXPECTED_TABLES = {
     "defects",
     "inspection_frames",
     "blobs",
+    "roll_corrections",
+    "claim_archives",
 }
 APPEND_ONLY_TABLES = {"audit_log", "inspection_events"}
 # The roles behind Supabase's public Data API (PostgREST/GraphQL).

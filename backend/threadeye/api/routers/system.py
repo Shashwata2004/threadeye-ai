@@ -18,7 +18,7 @@ from threadeye.api.schemas.system import (
     WorkerStatus,
 )
 from threadeye.db.audit import verify_chain
-from threadeye.db.models import AuditLog, ComponentHeartbeat, User
+from threadeye.db.models import AuditLog, ComponentHeartbeat, Lot, User
 from threadeye.db.session import get_db, ping
 from threadeye.providers.registry import REGISTRY, ProviderSpec, create_provider
 from threadeye.security.rbac import Perm
@@ -57,7 +57,9 @@ def system_status(_: User = Depends(current_user), db: Session = Depends(get_db)
         worker=WorkerStatus(alive=alive, last_seen_at=hb.last_seen_at if hb else None),
         active_provider=_provider_out(active, active.provider_id),
         simulated_mode=active.is_simulated,
-        sample_data_present=False,
+        sample_data_present=bool(
+            db.scalar(select(select(Lot.id).where(Lot.is_sample_data.is_(True), Lot.status != "archived").exists()))
+        ),
     )
 
 

@@ -324,6 +324,7 @@ def _prior_video_reviews(db: Session, roll: Roll, dataset_id: str, descriptor: d
         .join(Inspection, Inspection.id == DefectRow.inspection_id)
         .where(
             Inspection.roll_id == roll.id,
+            Inspection.roll_revision == roll.revision,
             Inspection.dataset_id == dataset_id,
             Inspection.provider_snapshot["provider_id"].astext == "local_model",
             DefectRow.decided_at.is_not(None),
@@ -429,6 +430,7 @@ def create(
         descriptor["prior_reviews"] = _prior_video_reviews(db, roll, info.id, descriptor)
     insp = Inspection(
         roll_id=roll.id,
+        roll_revision=roll.revision,
         machine_id=machine_id,
         inspector_id=actor.id,
         rule_profile_id=lot.rule_profile_id,
@@ -766,6 +768,11 @@ def confirm_pending(
 
 
 # ------------------------------------------------------------------------------------------ verdict
+def _lock_delivery(db: Session, insp: Inspection) -> None:
+    # A delivery signature must observe a consistent set of finalizations and QC decisions.
+    db.scalar(select(Lot.id).join(Roll, Roll.lot_id == Lot.id).where(Roll.id == insp.roll_id).with_for_update(of=Lot))
+
+
 def finalize(db: Session, insp: Inspection, actor: User, idem: str, ip: str | None) -> None:
     if insp.finalized_at is not None:
         return
@@ -789,6 +796,7 @@ def finalize(db: Session, insp: Inspection, actor: User, idem: str, ip: str | No
     if score is None or upper is None:
         raise InspectionError(409, "nothing was inspected")
     p = runner.profile
+    _lock_delivery(db, insp)
     insp.system_verdict = score.verdict
     insp.points_total = score.total_points
     insp.points_per_100 = round(score.per_100, p.per100_rounding)
@@ -846,6 +854,9 @@ def decide_verdict(
         if insp.final_verdict == final_verdict and insp.decision_reason == reason and insp.decision_by == actor.id:
             return
         raise InspectionError(409, "the supervisor decision is already recorded and cannot be changed")
+    _lock_delivery(db, insp)
+    if db.scalar(select(Roll.revision).where(Roll.id == insp.roll_id)) != insp.roll_revision:
+        raise InspectionError(409, "Roll details changed. Inspect the current revision before signing.")
     override = (insp.system_verdict == "PASS" and final_verdict == "REJECT") or (
         insp.system_verdict == "FAIL" and final_verdict == "ACCEPT"
     )

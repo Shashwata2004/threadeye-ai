@@ -653,6 +653,8 @@ def cutting_block_reason(db: Session, inspection: Inspection, *, lock_lot: bool 
         .order_by(Inspection.finalized_at.desc(), Inspection.id.desc())
         .limit(1)
     )
+    if db.scalar(select(Roll.revision).where(Roll.id == inspection.roll_id)) != inspection.roll_revision:
+        return "superseded"
     if latest is not None and latest.final_verdict == "REJECT":
         return "rejected"
     if latest is None or latest.id != inspection.id:

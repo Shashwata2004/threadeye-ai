@@ -1,5 +1,7 @@
 "use client";
 
+import { RequestError } from "@/components/RequestError";
+
 import { useTranslations } from "next-intl";
 import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -32,9 +34,9 @@ const cuttingTones = { draft: "caution", approved: "positive", acknowledged: "po
   not_ready: "neutral", not_issued: "neutral" } as const;
 const receiptTones = { ...cuttingTones, draft: "neutral", approved: "caution" } as const;
 
-function InspectionList({ items, title, canRun, abortingId, disabled, onAbort, pending, error }: {
+function InspectionList({ items, title, canRun, abortingId, disabled, onAbort, pending, error, retry }: {
   items: InspectionListItem[]; title: string; canRun: boolean; abortingId: string | null;
-  disabled: boolean; onAbort: (item: InspectionListItem) => Promise<void>; pending: boolean; error: Error | null;
+  disabled: boolean; onAbort: (item: InspectionListItem) => Promise<void>; pending: boolean; error: Error | null; retry: () => unknown;
 }) {
   const t = useTranslations();
   const bi = useBi();
@@ -42,7 +44,7 @@ function InspectionList({ items, title, canRun, abortingId, disabled, onAbort, p
     <section aria-label={title} className={styles.panel}>
       <h2>{title}</h2>
       {error ? (
-        <p role="alert" className={styles.message}>{t("inspect.listError", {detail: errorDetail(error, error instanceof ApiError ? error.status : 0)})}</p>
+        <RequestError error={error} retry={retry} />
       ) : pending ? (
         <p role="status" className={styles.message}>{t("inspect.listLoading")}</p>
       ) : !items.length ? (
@@ -105,6 +107,8 @@ function InspectionList({ items, title, canRun, abortingId, disabled, onAbort, p
 }
 
 export default function InspectPage() {
+  const bi = useBi();
+  const [term, setTerm] = useState("");
   const t = useTranslations();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -112,14 +116,14 @@ export default function InspectPage() {
   const { data: me } = useMe();
   const richSelect = useSyncExternalStore(subscribeSelectSupport, supportsRichSelect, renderNativeSelect);
   const canRun = hasPerm(me, "inspections.run");
-  const { data: machines } = useMachines();
+  const { data: machines, error: machineError, refetch: retryMachines } = useMachines(canRun);
   const open = useInspections({ open_only: true });
   const recent = useInspections({ limit: 10 });
 
   const [rollCode, setRollCode] = useState("");
   const [lotId, setLotId] = useState("");
-  const { data: lots, error: lotsError, refetch: refreshLots } = useLots(canRun);
-  const { data: lotRolls, error: rollsError } = useLotRolls(lotId);
+  const { data: lots, error: lotsError, refetch: refreshLots } = useLots(canRun, term.trim());
+  const { data: lotRolls, error: rollsError, refetch: retryRolls } = useLotRolls(lotId);
   const [machineChoice, setMachineId] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -225,6 +229,11 @@ export default function InspectPage() {
 
       {canRun ? (
         <form onSubmit={load} className={styles.form}>
+          {machineError && <RequestError error={machineError} retry={retryMachines} />}
+          {(term || (lots?.length ?? 0) >= 200) && <Field label={bi("Search all challans", "সব চালানে খুঁজুন")}>
+            <input type="search" className={inputClass} maxLength={128} value={term} disabled={busy || !!abortingId}
+              onChange={e => { setTerm(e.target.value); setLotId(""); setRollCode(""); }} />
+          </Field>}
           <Field label={t("inspect.challan")}>
             <select
               value={lotId}
@@ -269,7 +278,9 @@ export default function InspectPage() {
               </select>
             </Field>
           )}
-          {selectionError instanceof ApiError && [401, 403].includes(selectionError.status) && (
+          {selectionError && !(selectionError instanceof ApiError && selectionError.status === 403) &&
+            <RequestError error={selectionError} retry={lotsError ? refreshLots : retryRolls} />}
+          {selectionError instanceof ApiError && selectionError.status === 403 && (
             <p role="alert" className="col-span-full text-sm text-red-700">{t("inspect.selectionDenied")}</p>
           )}
           <Field label={t("inspect.manualRollCode")} wide>
@@ -315,9 +326,9 @@ export default function InspectPage() {
       {notice && <p role="status" className="rounded border border-teal-500/40 bg-teal-500/10 p-3 text-sm text-teal-700">{notice}</p>}
 
       <div className={styles.lists}>
-        <InspectionList items={open.data ?? []} pending={open.isPending} error={open.error} title={t("inspect.open")} canRun={canRun}
+        <InspectionList items={open.data ?? []} pending={open.isPending} error={open.error} retry={open.refetch} title={t("inspect.open")} canRun={canRun}
           abortingId={abortingId} disabled={busy || !!abortingId} onAbort={abortInspection}/>
-        <InspectionList items={recent.data ?? []} pending={recent.isPending} error={recent.error} title={t("inspect.recent")} canRun={canRun}
+        <InspectionList items={recent.data ?? []} pending={recent.isPending} error={recent.error} retry={recent.refetch} title={t("inspect.recent")} canRun={canRun}
           abortingId={abortingId} disabled={busy || !!abortingId} onAbort={abortInspection}/>
       </div>
     </div>

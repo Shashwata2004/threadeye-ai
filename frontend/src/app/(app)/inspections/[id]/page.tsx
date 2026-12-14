@@ -1,5 +1,7 @@
 "use client";
 
+import { RequestError } from "@/components/RequestError";
+
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
@@ -86,7 +88,7 @@ function DecisionPanel({ id, insp }: { id: string; insp: Inspection }) {
       });
       if (data) {
         queryClient.setQueryData(["inspection", id], data);
-        void Promise.all([["inspections"], ["lot-verdict"], ["lot-rolls"]].map(
+        void Promise.all([["inspections"], ["lots"], ["lot-verdict"], ["lot-rolls"]].map(
           (queryKey) => queryClient.invalidateQueries({ queryKey }),
         ));
         setSaved(true);
@@ -165,12 +167,14 @@ export default function VerdictPage() {
   const { id } = useParams<{ id: string }>();
   const t = useTranslations();
   const { data: me } = useMe();
-  const { data: insp } = useInspection(id);
-  const { data: defects = [] } = useDefects(id);
+  const { data: insp, error: inspError, refetch: retryInsp } = useInspection(id);
+  const { data: defects = [], error: defectsError, refetch: retryDefects, isPending: loadingDefects } = useDefects(id);
   const [picked, setPicked] = useState<Defect | null>(null);
   const [zoomed, setZoomed] = useState<Defect | null>(null);
 
-  if (!insp) return <p className="text-slate-500">{t("common.loading")}</p>;
+  if (inspError) return <RequestError error={inspError} retry={retryInsp} />;
+  if (defectsError) return <RequestError error={defectsError} retry={retryDefects} />;
+  if (!insp || loadingDefects) return <p className="text-slate-500">{t("common.loading")}</p>;
 
   const r = insp.roll;
   // After the verdict, a defect still pending was left undecided because it could not change the verdict.

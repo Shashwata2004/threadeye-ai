@@ -5,20 +5,25 @@ from __future__ import annotations
 import tempfile
 import uuid
 from collections.abc import Iterable, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, defer
+from sqlalchemy.sql import Subquery
 
 from threadeye.api.deps import client_ip, require
 from threadeye.api.schemas.receiving import (
     BuyerOut,
+    CorrectionIn,
+    CorrectionOut,
+    CorrectionReview,
     LotCreate,
     LotDecisionIn,
     LotDecisionOut,
@@ -48,11 +53,23 @@ from threadeye.api.schemas.receiving import (
 )
 from threadeye.core.ids import ROLL_CODE_MAX_LENGTH
 from threadeye.db import audit
-from threadeye.db.models import Buyer, Inspection, Lot, Machine, Roll, RuleProfileRow, Setting, Supplier, User
+from threadeye.db.models import (
+    Buyer,
+    ClaimArchive,
+    Inspection,
+    Lot,
+    Machine,
+    Roll,
+    RollCorrection,
+    RuleProfileRow,
+    Setting,
+    Supplier,
+    User,
+)
 from threadeye.db.session import get_db
 from threadeye.reports.labels import LabelData, build_labels_pdf
 from threadeye.security.rbac import Perm, has_perm
-from threadeye.services import datasets, roll_uploads
+from threadeye.services import datasets, live, roll_uploads
 from threadeye.services import receiving as svc
 from threadeye.services import scorecard as sc
 from threadeye.settings import get_settings
@@ -76,11 +93,59 @@ def _profile_summary(row: RuleProfileRow) -> RuleProfileSummary:
     )
 
 
+def _roll_counts() -> Subquery:
+    ranked = (
+        select(
+            Inspection.roll_id,
+            Inspection.roll_revision,
+            Inspection.final_verdict,
+            func.row_number()
+            .over(
+                partition_by=(Inspection.roll_id, Inspection.roll_revision),
+                order_by=(Inspection.finalized_at.desc(), Inspection.id.desc()),
+            )
+            .label("rank"),
+        )
+        .where(Inspection.finalized_at.is_not(None))
+        .subquery()
+    )
+    latest = select(ranked).where(ranked.c.rank == 1).subquery()
+    return (
+        select(
+            Roll.lot_id,
+            func.count(Roll.id).label("registered"),
+            func.count(latest.c.roll_id).label("inspected"),
+            func.count(latest.c.final_verdict).label("decided"),
+        )
+        .outerjoin(latest, (latest.c.roll_id == Roll.id) & (latest.c.roll_revision == Roll.revision))
+        .group_by(Roll.lot_id)
+        .subquery()
+    )
+
+
 def _lot_out(db: Session, lot: Lot) -> LotOut:
     supplier = db.get(Supplier, lot.supplier_id)
     buyer = db.get(Buyer, lot.buyer_id)
     profile = db.get(RuleProfileRow, lot.rule_profile_id)
     assert supplier and buyer
+    counts = _roll_counts()
+    row = db.execute(select(counts).where(counts.c.lot_id == lot.id)).one_or_none()
+    return (
+        _lot_data(lot, supplier, buyer, profile, row.registered, row.inspected, row.decided)
+        if row
+        else _lot_data(lot, supplier, buyer, profile, 0)
+    )
+
+
+def _lot_data(
+    lot: Lot,
+    supplier: Supplier,
+    buyer: Buyer,
+    profile: RuleProfileRow | None,
+    registered: int,
+    inspected: int = 0,
+    decided: int = 0,
+) -> LotOut:
     return LotOut(
         id=lot.id,
         challan_no=lot.challan_no,
@@ -97,7 +162,9 @@ def _lot_out(db: Session, lot: Lot) -> LotOut:
         status=lot.status,
         lot_verdict=lot.lot_verdict,
         decision=lot.decision,
-        rolls_registered=svc.roll_count(db, lot.id),
+        rolls_registered=registered,
+        rolls_inspected=inspected,
+        rolls_decided=decided,
         is_sample_data=lot.is_sample_data,
         created_at=lot.created_at,
     )
@@ -229,12 +296,80 @@ def list_rule_profiles(buyer_id: uuid.UUID | None = None, db: Session = Depends(
 
 # ------------------------------------------------------------------------------------------- lots
 @router.get("/lots", response_model=list[LotOut], dependencies=[Depends(require(Perm.LOTS_READ))])
-def list_lots(include_archived: bool = False, db: Session = Depends(get_db)) -> list[LotOut]:
-    query = select(Lot)
+def list_lots(
+    response: Response,
+    include_archived: bool = False,
+    limit: int = Query(200, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    q: str = Query("", max_length=128),
+    supplier_id: uuid.UUID | None = None,
+    buyer_id: uuid.UUID | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    progress: Literal["pending", "complete", "awaiting_qc", "decided"] | None = None,
+    sort: Literal["newest", "oldest", "challan", "received"] = "newest",
+    db: Session = Depends(get_db),
+) -> list[LotOut]:
+    """Filter deliveries and return the total before pagination in X-Total-Count."""
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(422, "Start date must not follow end date.")
+    counts = _roll_counts()
+    inspected = func.coalesce(counts.c.inspected, 0)
+    decided = func.coalesce(counts.c.decided, 0)
+    query = (
+        select(Lot, Supplier, Buyer, RuleProfileRow, func.coalesce(counts.c.registered, 0), inspected, decided)
+        .join(Supplier, Lot.supplier_id == Supplier.id)
+        .join(Buyer, Lot.buyer_id == Buyer.id)
+        .join(RuleProfileRow, Lot.rule_profile_id == RuleProfileRow.id)
+        .outerjoin(counts, counts.c.lot_id == Lot.id)
+    )
     if not include_archived:
         query = query.where(Lot.status != "archived")
-    lots = db.scalars(query.order_by(Lot.created_at.desc()).limit(200))
-    return [_lot_out(db, lot) for lot in lots]
+    term = q.strip()
+    if term:
+        match = (
+            select(Roll.id)
+            .where(
+                Roll.lot_id == Lot.id,
+                or_(
+                    Roll.roll_code.icontains(term, autoescape=True),
+                    Roll.legacy_roll_code.icontains(term, autoescape=True),
+                    Roll.mill_roll_no.icontains(term, autoescape=True),
+                ),
+            )
+            .exists()
+        )
+        query = query.where(or_(Lot.challan_no.icontains(term, autoescape=True), match))
+    if supplier_id:
+        query = query.where(Lot.supplier_id == supplier_id)
+    if buyer_id:
+        query = query.where(Lot.buyer_id == buyer_id)
+    if date_from:
+        query = query.where(Lot.received_at >= date_from)
+    if date_to:
+        query = query.where(Lot.received_at <= date_to)
+    if progress:
+        query = query.where(
+            {
+                "pending": inspected < Lot.declared_rolls,
+                "complete": inspected >= Lot.declared_rolls,
+                "awaiting_qc": inspected > decided,
+                "decided": decided >= Lot.declared_rolls,
+            }[progress]
+        )
+    ordering: Any = {
+        "newest": Lot.created_at.desc(),
+        "oldest": Lot.created_at.asc(),
+        "challan": Lot.challan_no.asc(),
+        "received": Lot.received_at.desc(),
+    }[sort]
+    response.headers["X-Total-Count"] = str(db.scalar(select(func.count()).select_from(query.subquery())))
+    return [
+        _lot_data(lot, supplier, buyer, profile, registered, done, signed)
+        for lot, supplier, buyer, profile, registered, done, signed in db.execute(
+            query.options(defer(Lot.decision_snapshot)).order_by(ordering, Lot.id.desc()).limit(limit).offset(offset)
+        )
+    ]
 
 
 @router.post("/lots", response_model=LotOut, status_code=status.HTTP_201_CREATED)
@@ -248,6 +383,11 @@ def create_lot(
         raise HTTPException(status.HTTP_403_FORBIDDEN, "adding a new mill requires master-data permission")
     try:
         lot = svc.create_lot(db, svc.NewLot(**body.model_dump()), actor, ip=client_ip(request))
+    except IntegrityError as exc:
+        db.rollback()
+        if getattr(exc.orig, "sqlstate", None) == "23505":
+            raise HTTPException(409, "The mill or challan was already registered.") from exc
+        raise
     except svc.ReceivingError as exc:
         raise _fail(exc) from exc
     db.commit()
@@ -280,7 +420,7 @@ def _verdict_out(db: Session, lot: Lot, summary: svc.LotSummary) -> LotVerdictOu
         decision = LotDecisionOut(
             decision=lot.decision,
             reason=lot.decision_reason,
-            decided_by=by.display_name if by else None,
+            decided_by=(lot.decision_snapshot or {}).get("signed_by") or (by.display_name if by else None),
             decided_at=lot.decision_at,
             lot_verdict=lot.lot_verdict,
         )
@@ -305,14 +445,15 @@ def _verdict_out(db: Session, lot: Lot, summary: svc.LotSummary) -> LotVerdictOu
             for i in summary.rolls
         ],
         decision=decision,
-        claim_eligible=svc.claim_block_reason(
-            lot.decision,
-            sum(
-                i.inspection is not None and i.inspection.final_verdict in svc.ROLL_FAILED_DECISIONS
-                for i in summary.rolls
-            ),
+        can_reject=svc.can_reject(summary),
+        claim_eligible=bool(svc.claim_items(db, lot)),
+        claim_versions=list(
+            db.scalars(
+                select(ClaimArchive.version).where(ClaimArchive.lot_id == lot.id).order_by(ClaimArchive.version.desc())
+            )
         )
-        is None,
+        if lot.decision
+        else [],
     )
 
 
@@ -628,21 +769,48 @@ def lot_labels_pdf(
 
 
 # ------------------------------------------------------------------------------------------- rolls
-@router.get("/rolls", response_model=list[RollListItem], dependencies=[Depends(require(Perm.ROLLS_READ))])
+@router.get("/rolls", response_model=list[RollListItem])
 def list_rolls(
+    actor: User = Depends(require(Perm.ROLLS_READ)),
     lot_id: uuid.UUID | None = None,
     status_filter: str | None = None,
     code: Annotated[str | None, Query(max_length=ROLL_CODE_MAX_LENGTH)] = None,
     db: Session = Depends(get_db),
 ) -> list[RollListItem]:
+    can_review = has_perm(actor.role, Perm.ROLLS_WRITE) or has_perm(actor.role, Perm.VERDICT_DECIDE)
     decision = (
         select(Inspection.final_verdict)
-        .where(Inspection.roll_id == Roll.id, Inspection.finalized_at.is_not(None))
+        .where(
+            Inspection.roll_id == Roll.id,
+            Inspection.roll_revision == Roll.revision,
+            Inspection.finalized_at.is_not(None),
+        )
         .order_by(Inspection.finalized_at.desc(), Inspection.id.desc())
         .limit(1)
         .scalar_subquery()
     )
-    q = select(Roll, decision).order_by(Roll.roll_code)
+    current = (
+        select(Inspection)
+        .where(
+            Inspection.roll_id == Roll.id, Inspection.roll_revision == Roll.revision, Inspection.status.in_(live.OPEN)
+        )
+        .order_by(Inspection.created_at.desc())
+        .limit(1)
+        .correlate(Roll)
+    )
+    history = select(Inspection.id).where(Inspection.roll_id == Roll.id).exists()
+    q = (
+        select(
+            Roll,
+            decision,
+            history,
+            RollCorrection,
+            current.with_only_columns(Inspection.id).scalar_subquery(),
+            current.with_only_columns(Inspection.status).scalar_subquery(),
+        )
+        .outerjoin(RollCorrection, (RollCorrection.roll_id == Roll.id) & RollCorrection.approved.is_(None))
+        .order_by(Roll.roll_code)
+    )
     q = q.where(Roll.lot_id == lot_id) if lot_id else q.limit(1000)
     if code:
         prefix = code.strip().upper()
@@ -655,8 +823,16 @@ def list_rolls(
     if status_filter:
         q = q.where(Roll.status == status_filter)
     return [
-        RollListItem(**RollOut.model_validate(roll).model_dump(), supervisor_decision=verdict)
-        for roll, verdict in db.execute(q)
+        RollListItem(
+            **RollOut.model_validate(roll).model_dump(),
+            supervisor_decision=verdict,
+            revision=roll.revision,
+            edit_locked=locked,
+            open_inspection_id=open_id,
+            open_status=open_status,
+            pending_correction=CorrectionOut.model_validate(pending) if pending and can_review else None,
+        )
+        for roll, verdict, locked, pending, open_id, open_status in db.execute(q)
     ]
 
 
@@ -705,3 +881,33 @@ def roll_label_pdf(
     svc.mark_labels_printed(db, [roll], actor, ip=client_ip(request))
     db.commit()
     return _pdf(content, f"label-{roll.roll_code}.pdf")
+
+
+@router.post("/rolls/{roll_id}/corrections", response_model=CorrectionOut, status_code=201)
+def request_correction(
+    roll_id: uuid.UUID,
+    body: CorrectionIn,
+    actor: User = Depends(require(Perm.ROLLS_WRITE)),
+    db: Session = Depends(get_db),
+) -> RollCorrection:
+    try:
+        row = svc.request_correction(db, roll_id, body.model_dump(exclude={"reason"}), body.reason, actor)
+    except svc.ReceivingError as exc:
+        raise _fail(exc) from exc
+    db.commit()
+    return row
+
+
+@router.post("/rolls/{roll_id}/corrections/review", response_model=RollOut)
+def review_correction(
+    roll_id: uuid.UUID,
+    body: CorrectionReview,
+    actor: User = Depends(require(Perm.VERDICT_DECIDE)),
+    db: Session = Depends(get_db),
+) -> Roll:
+    try:
+        row = svc.review_correction(db, roll_id, body.request_id, body.approve, actor)
+    except svc.ReceivingError as exc:
+        raise _fail(exc) from exc
+    db.commit()
+    return row

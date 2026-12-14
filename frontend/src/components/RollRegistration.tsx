@@ -3,7 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useId, useRef, useState, type ClipboardEvent, type FormEvent } from "react";
 import { Button, Field, inputClass } from "@/components/form";
-import { api, idempotencyKey, type Roll } from "@/lib/api/client";
+import { api, idempotencyKey } from "@/lib/api/client";
 import { useBi } from "@/components/screenKit";
 import type { components } from "@/lib/api/schema";
 import { errorDetail, useRegistrationSuggestions } from "@/lib/api/hooks";
@@ -373,8 +373,10 @@ export function RollRegistration({ lotId, declared, registered, registeredNumber
 }
 
 export function EditRollForm({ roll, onSaved, onCancel }: {
-  roll: Roll; onSaved: () => Promise<unknown>; onCancel: () => void;
+  roll: components["schemas"]["RollListItem"]; onSaved: () => Promise<unknown>; onCancel: () => void;
 }) {
+  const bi = useBi();
+  const [reason, setReason] = useState("");
   const t = useTranslations("lots");
   const [draft, setDraft] = useState<Draft>({
     mill_roll_no: roll.mill_roll_no,
@@ -388,16 +390,16 @@ export function EditRollForm({ roll, onSaved, onCancel }: {
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || (roll.edit_locked && reason.trim().length < 3)) return;
     setSubmitted(true);
     setError("");
     if (FIELDS.some((field) => invalidField(draft, field))) return;
     setBusy(true);
     try {
-      const { data, error: failure, response } = await api.PATCH("/api/v1/rolls/{roll_id}", {
-        params: { path: { roll_id: roll.id } },
-        body: rollBody(draft),
-      });
+      const params = { path: { roll_id: roll.id } };
+      const { data, error: failure, response } = roll.edit_locked
+        ? await api.POST("/api/v1/rolls/{roll_id}/corrections", { params, body: { ...rollBody(draft), reason: reason.trim() } })
+        : await api.PATCH("/api/v1/rolls/{roll_id}", { params, body: rollBody(draft) });
       if (!data) {
         setError(t("errorGeneric", { detail: errorDetail(failure, response.status) }));
         return;
@@ -412,17 +414,73 @@ export function EditRollForm({ roll, onSaved, onCancel }: {
   }
 
   return (
-    <form noValidate onSubmit={save} className="space-y-3" aria-label={t("editRollDetails", { code: roll.roll_code })}>
+    <form data-testid="roll-change" noValidate onSubmit={save} className="space-y-3 p-2" aria-label={t("editRollDetails", { code: roll.roll_code })}>
       <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <legend className="mb-2 font-semibold">{t("editRollDetails", { code: roll.roll_code })}</legend>
         {FIELDS.map((field) => <RollInput key={field.name} field={field} draft={draft} validate={submitted}
           change={(value) => setDraft((current) => ({ ...current, [field.name]: value }))} />)}
       </fieldset>
+      {roll.edit_locked && <>
+        <Field label={bi("Reason for correction", "সংশোধনের কারণ")}>
+          <input className={inputClass} maxLength={500} required disabled={busy} value={reason}
+            onChange={event => setReason(event.target.value)} />
+        </Field>
+        <p className="text-sm">{bi("QC approval creates a new revision and requires reinspection. Earlier records stay unchanged.",
+          "QC অনুমোদন দিলে নতুন সংস্করণ তৈরি হবে। রোলটি আবার পরীক্ষা করতে হবে। আগের রেকর্ড অপরিবর্তিত থাকবে।")}</p>
+      </>}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       <div className="flex gap-3">
-        <Button type="submit" disabled={busy}>{t(busy ? "saving" : "saveChanges")}</Button>
+        <Button type="submit" disabled={busy || (roll.edit_locked && reason.trim().length < 3)}>
+          {busy ? t("saving") : roll.edit_locked ? bi("Send to QC", "QC-তে পাঠান") : t("saveChanges")}
+        </Button>
         <Button variant="secondary" disabled={busy} onClick={onCancel}>{t("cancel")}</Button>
       </div>
     </form>
+  );
+}
+
+export function CorrectionReview({ rollId, correction, canDecide, onSaved }: {
+  rollId: string; correction: components["schemas"]["CorrectionOut"];
+  canDecide: boolean; onSaved: () => Promise<unknown>;
+}) {
+  const bi = useBi();
+  const t = useTranslations("lots");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function review(approve: boolean) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { response, error } = await api.POST("/api/v1/rolls/{roll_id}/corrections/review", {
+        params: { path: { roll_id: rollId } }, body: { request_id: correction.id, approve },
+      });
+      if (!response.ok) setError(errorDetail(error, response.status));
+      if (response.ok || response.status === 409) await onSaved();
+    } catch {
+      setError(t("requestFailed"));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="space-y-3 rounded-lg border border-amber-300 bg-amber-50 p-4" data-testid="correction-review">
+      <h3 className="font-semibold">{bi("Correction awaiting QC review", "সংশোধনের অনুরোধ QC যাচাইয়ের অপেক্ষায়")}</h3>
+      <ul className="flex flex-wrap gap-x-6 gap-y-2">
+        {FIELDS.filter(({name}) => correction.before[name] !== correction.proposed[name]).map(({name, label}) => (
+          <li key={name}>{t(label)} · <del>{correction.before[name] || "—"}</del> → <strong>{correction.proposed[name] || "—"}</strong></li>
+        ))}
+      </ul>
+      <p className="max-w-2xl wrap-anywhere">{bi("Reason", "কারণ")} · {correction.reason}</p>
+      {canDecide && <>
+        <p>{bi("Approval requires a new inspection. Existing records stay unchanged.",
+          "অনুমোদনের পর আবার রোলটি পরীক্ষা করতে হবে। আগের রেকর্ড অপরিবর্তিত থাকবে।")}</p>
+        <div className="flex gap-3">
+          <Button disabled={busy} onClick={() => void review(true)}>{bi("Approve correction", "সংশোধন অনুমোদন করুন")}</Button>
+          <Button variant="secondary" disabled={busy} onClick={() => void review(false)}>{bi("Decline", "প্রত্যাখ্যান করুন")}</Button>
+        </div>
+      </>}
+      {error && <p role="alert" className="text-red-700">{error}</p>}
+    </section>
   );
 }

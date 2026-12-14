@@ -1,0 +1,3 @@
+# Independent roll inspection and historical evidence
+Every declared roll needs an independent inspection and supervisor signature for acceptance. Preserve existing early rejection safeguards, historical instructions and video frame sampling. Show actual progress. Bind claims to the decision and preserve generated archives across reinspection. Protect inspected roll details with a reviewed correction and reassess a corrected roll before new approvals.
+Find older deliveries by roll, challan, mill, buyer, dates and status with bounded queries. Distinguish empty, denied and unavailable responses in both languages. Use Dhaka calendar dates, validate trimmed inputs and report active sample data accurately.

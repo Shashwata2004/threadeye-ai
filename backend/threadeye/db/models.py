@@ -182,6 +182,8 @@ class Lot(Base):
 
     __tablename__ = "lots"
     __table_args__ = (
+        CheckConstraint("challan_no ~ '[^[:space:]]'", name="challan_no_present"),
+        CheckConstraint("fabric_type ~ '[^[:space:]]'", name="fabric_type_present"),
         UniqueConstraint("supplier_id", "challan_no", name="uq_lots_supplier_id_challan_no"),
         CheckConstraint(
             "decision IS NULL OR decision IN ('ACCEPT', 'ACCEPT_WITH_REJECTS', 'REJECT', 'INSPECT_ALL')",
@@ -190,6 +192,7 @@ class Lot(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    decision_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     challan_no: Mapped[str] = mapped_column(String(64))
     supplier_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("suppliers.id"), index=True)
     buyer_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("buyers.id"), index=True)
@@ -227,6 +230,7 @@ class Roll(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
     lot_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("lots.id"), index=True)
     roll_code: Mapped[str] = mapped_column(String(ROLL_CODE_MAX_LENGTH), unique=True)
+    revision: Mapped[int] = mapped_column(Integer, server_default="1")
     legacy_roll_code: Mapped[str | None] = mapped_column(String(ROLL_CODE_MAX_LENGTH), unique=True)
     mill_roll_no: Mapped[str] = mapped_column(String(64))
     dye_lot: Mapped[str | None] = mapped_column(String(64))
@@ -263,6 +267,7 @@ class Inspection(Base):
     machine_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("machines.id"))
     inspector_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
     rule_profile_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("rule_profiles.id"))
+    roll_revision: Mapped[int] = mapped_column(Integer, server_default="1")
     provider_snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB)
     source_descriptor: Mapped[dict[str, Any]] = mapped_column(JSONB)
     mode: Mapped[str] = mapped_column(String(16), default="demo", server_default="demo")
@@ -416,3 +421,30 @@ class CuttingPlan(Base):
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     acknowledged_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
     acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RollCorrection(Base):
+    __tablename__ = "roll_corrections"
+    __table_args__ = (
+        Index("uq_pending_correction", "roll_id", unique=True, postgresql_where=text("approved IS NULL")),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    roll_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("rolls.id"))
+    revision: Mapped[int] = mapped_column(Integer)
+    before: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    proposed: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    reason: Mapped[str] = mapped_column(Text)
+    requested_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    approved: Mapped[bool | None] = mapped_column(Boolean)
+
+
+class ClaimArchive(Base):
+    __tablename__ = "claim_archives"
+    lot_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("lots.id"), primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    sha256: Mapped[str] = mapped_column(String(64))
+    manifest: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

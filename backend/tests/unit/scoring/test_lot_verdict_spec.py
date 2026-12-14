@@ -4,7 +4,7 @@ API contract:
   threadeye.core.scoring.lot.lot_verdict(total_rolls, verdicts, rules) -> LotResult
       verdicts: roll verdicts of inspected rolls: "PASS" | "FAIL" | "BORDERLINE" (undecided)
       rules: LotRules (PLAN.md §7.1 `lot:` block)
-      LotResult.status: PENDING_SAMPLE | ACCEPT | HOLD_INSPECT_ALL | ACCEPT_WITH_REJECTS | REJECT
+      LotResult.status: PENDING_ROLLS | ACCEPT | ACCEPT_WITH_REJECTS | REJECT
       LotResult.required_sample, .inspected, .failed, .fail_pct
 """
 
@@ -26,10 +26,10 @@ RULES = lot.LotRules(
 @pytest.mark.parametrize(
     ("total", "verdicts", "status"),
     [
-        (30, ["PASS", "PASS"], "PENDING_SAMPLE"),
-        (30, ["PASS"] * 3, "ACCEPT"),
-        (30, ["PASS", "PASS", "FAIL"], "HOLD_INSPECT_ALL"),
-        (30, ["PASS", "PASS", "BORDERLINE"], "HOLD_INSPECT_ALL"),
+        (30, ["PASS", "PASS"], "PENDING_ROLLS"),
+        (30, ["PASS"] * 3, "PENDING_ROLLS"),
+        (30, ["PASS", "PASS", "FAIL"], "PENDING_ROLLS"),
+        (30, ["PASS", "PASS", "BORDERLINE"], "PENDING_ROLLS"),
         (30, ["FAIL"] * 4 + ["PASS"] * 26, "ACCEPT_WITH_REJECTS"),
         (30, ["FAIL"] * 16 + ["PASS"] * 14, "REJECT"),
     ],
@@ -38,10 +38,10 @@ def test_lot_verdict(total: int, verdicts: list[str], status: str) -> None:
     assert lot.lot_verdict(total, verdicts, RULES).status == status
 
 
-def test_required_sample_has_a_floor() -> None:
+def test_requires_every_declared_roll() -> None:
     r = lot.lot_verdict(5, [], RULES)
-    assert r.required_sample == 1
-    assert r.status == "PENDING_SAMPLE"
+    assert r.required_sample == 5
+    assert r.status == "PENDING_ROLLS"
 
 
 def test_fail_pct_reported() -> None:

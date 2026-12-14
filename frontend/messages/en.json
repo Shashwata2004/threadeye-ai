@@ -221,9 +221,6 @@
     "open": "Open",
     "errorGeneric": "Could not save: {detail}",
     "back": "← All deliveries",
-    "sampling": "Sampling suggestion",
-    "samplingText": "Inspect at least {count} of {total} rolls ({pct}% per the rule profile).",
-    "millHistory": "Mill history: {count} completed inspections so far.",
     "printAll": "Print all QR labels",
     "addRolls": "Add rolls",
     "addRow": "Add row",
@@ -474,14 +471,13 @@
     "awaitingDecision": "Awaiting supervisor decision",
     "recordedDecision": "Recorded decision · {decision}",
     "systemRecommendation": "System recommendation · {recommendation}",
-    "summary": "{inspected} of {total} rolls inspected (the sample needs {required}) · {failed} failed ({pct}%)",
-    "rules": "Hold for full inspection above {hold}% failed while rolls remain; reject above {reject}% once every roll is inspected.",
     "status": {
       "PENDING_SAMPLE": "Sample not inspected yet",
       "ACCEPT": "Accept",
       "HOLD_INSPECT_ALL": "Hold: inspect every roll",
       "ACCEPT_WITH_REJECTS": "Accept, return the failed rolls",
-      "REJECT": "Reject the delivery"
+      "REJECT": "Reject the delivery",
+      "PENDING_ROLLS": "Roll inspection pending"
     },
     "decisionTitle": "Supervisor's decision on the whole delivery",
     "decisions": {
@@ -495,7 +491,6 @@
     "record": "Record decision",
     "decided": "{decision} — {by}, {date}",
     "decidedOn": "system recommendation at the time “{verdict}”",
-    "waitSample": "A decision can be recorded once the sample is inspected.",
     "noDecision": "No decision yet.",
     "decisionFinal": "This delivery decision is final and cannot be changed.",
     "rollVerdict": "Roll verdict",

@@ -1,5 +1,7 @@
 "use client";
 
+import { RequestError } from "@/components/RequestError";
+
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -28,7 +30,7 @@ export default function CuttingWorkPage() {
         <button className={ghostBtn} disabled={query.isFetching} onClick={() => void query.refetch()}>{bi("Refresh", "আবার দেখুন")}</button>
       </div>
       {query.isPending ? <p>{bi("Loading cutting work…", "কাটিং কাজ লোড হচ্ছে…")}</p> : query.isError ?
-        <p role="alert">{bi("Could not load cutting work. Please try again.", "কাটিং কাজ আনা যায়নি। আবার চেষ্টা করুন।")}</p> :
+        <RequestError error={query.error} retry={query.refetch} /> :
         !items.length ? <p>{bi("No instructions in this list. Only current QC-approved plans appear here.",
           "এই তালিকায় নির্দেশনা নেই। শুধু বর্তমান QC অনুমোদিত প্ল্যান এখানে দেখাবে।")}</p> :
         <div className="overflow-x-auto"><table className="w-full text-left text-sm" data-testid="cutting-work-list">

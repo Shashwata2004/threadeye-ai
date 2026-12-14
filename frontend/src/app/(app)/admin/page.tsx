@@ -1,5 +1,7 @@
 "use client";
 
+import { RequestError } from "@/components/RequestError";
+
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -31,8 +33,9 @@ export default function AdminPage() {
     queryFn: () => request<MachineDetail[]>("/api/v1/admin/machines")});
   const profiles = useQuery({queryKey: ["admin-profiles"], enabled: hasPerm(me, "profiles.read"),
     queryFn: () => request<Profile[]>("/api/v1/admin/rule-profiles")});
-  const {buyers} = useMasterData();
-  const {data: providers} = useProviders();
+  const {buyers} = useMasterData(true, false);
+  const detectorQuery = useProviders();
+  const providers = detectorQuery.data;
   const archiveSchedule = useQuery({queryKey: ["demo-archive-schedule"], enabled: hasPerm(me, "settings.manage"),
     queryFn: () => request<{enabled: boolean; start_date?: string}>("/api/v1/admin/demo-archive/schedule")});
   const [username, setUsername] = useState("");
@@ -99,7 +102,8 @@ export default function AdminPage() {
     {error && <p role="alert" className="text-red-600">{error}</p>}
     {notice && <p role="status" className="text-emerald-600">{notice}</p>}
     {!tabAllowed && <PermissionNotice title={bi("Your account cannot view this administration section.", "অ্যাডমিনের এই অংশ দেখার অনুমতি আপনার অ্যাকাউন্টে নেই।")}/>}
-    {(users.isError || machines.isError || profiles.isError) && <p role="alert">{bi("Some records could not be loaded.", "কিছু তথ্য আনা যায়নি।")}</p>}
+    {[users, machines, profiles, buyers, archiveSchedule, detectorQuery].map((q, index) => q.error &&
+      <RequestError key={index} error={q.error} retry={q.refetch} />)}
     {tab === "users" && tabAllowed && <Card><CardTitle>{bi("Accounts", "অ্যাকাউন্ট")}</CardTitle>
       {canUsers ? <>
         <form onSubmit={addUser} className="mb-5 grid gap-3 sm:grid-cols-2">

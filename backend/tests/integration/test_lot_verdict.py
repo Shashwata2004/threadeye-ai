@@ -62,25 +62,25 @@ def _inspect_to_verdict(client: TestClient, roll_code: str) -> str:
 def test_lot_verdict_follows_the_rolls_and_a_supervisor_decides(client: TestClient) -> None:
     lot_id, codes = _lot(client, "CH-LOT-1", 2)
 
-    # Nothing inspected yet: the sample is pending and no decision can be taken.
+    # No inspection has been finalized yet.
     login(client, "supervisor")
     v = client.get(f"/api/v1/lots/{lot_id}/verdict").json()
     assert client.get(f"/api/v1/lots/{lot_id}").json()["decision"] is None
-    assert (v["status"], v["required_sample"], v["inspected"], v["total_rolls"]) == ("PENDING_SAMPLE", 1, 0, 2)
+    assert (v["status"], v["required_sample"], v["inspected"], v["total_rolls"]) == ("PENDING_ROLLS", 2, 0, 2)
     early = client.post(f"/api/v1/lots/{lot_id}/decision", json={"decision": "ACCEPT", "reason": "looks fine"})
     assert early.status_code == 409
 
-    # One of two rolls fails: above the 20 % hold limit while rolls remain, so every roll must be inspected.
+    # The first failure is visible, but the second roll still needs an independent inspection.
     insp_id = _inspect_to_verdict(client, codes[0])
     login(client, "supervisor")
     v = client.get(f"/api/v1/lots/{lot_id}/verdict").json()
-    assert (v["status"], v["inspected"], v["failed"], v["fail_pct"]) == ("HOLD_INSPECT_ALL", 1, 1, 100.0)
+    assert (v["status"], v["inspected"], v["failed"], v["fail_pct"]) == ("PENDING_ROLLS", 1, 1, 100.0)
     assert [(r["roll_code"], r["verdict"]) for r in v["rolls"]] == [(codes[0], "FAIL"), (codes[1], None)]
 
     # The supervisor's roll decision counts over the system verdict.
     client.post(f"/api/v1/inspections/{insp_id}/decision", json={"final_verdict": "ACCEPT", "reason": "minor, ok"})
     v = client.get(f"/api/v1/lots/{lot_id}/verdict").json()
-    assert (v["status"], v["failed"]) == ("ACCEPT", 0) and v["rolls"][0]["verdict"] == "PASS"
+    assert (v["status"], v["failed"]) == ("PENDING_ROLLS", 0) and v["rolls"][0]["verdict"] == "PASS"
 
     # Only a role that decides verdicts may decide the lot; the decision is kept with its verdict and audited.
     login(client, "store")
@@ -91,9 +91,8 @@ def test_lot_verdict_follows_the_rolls_and_a_supervisor_decides(client: TestClie
     acceptance = {"decision": "ACCEPT", "reason": "both rolls accepted"}
     assert client.post(url, json=acceptance).status_code == 409
     instruction = client.post(url, json={"decision": "INSPECT_ALL", "reason": "review every roll"})
-    assert instruction.status_code == 200
-    assert instruction.json()["decision"]["decision"] == "INSPECT_ALL"
-    assert client.get(f"/api/v1/lots/{lot_id}").json()["decision"] == "INSPECT_ALL"
+    assert instruction.status_code == 409
+    assert client.get(f"/api/v1/lots/{lot_id}").json()["decision"] is None
     second_id = _inspect_to_verdict(client, codes[1])
     login(client, "supervisor")
     assert client.post(url, json=acceptance).status_code == 409  # Automatic verdict alone is insufficient.
@@ -120,7 +119,7 @@ def test_lot_verdict_follows_the_rolls_and_a_supervisor_decides(client: TestClie
     assert client.get(f"/api/v1/lots/{lot_id}/verdict").json()["decision"] == d
     with get_sessionmaker()() as db:
         entries = list(db.scalars(select(AuditLog).where(AuditLog.action == "lot.decision")))
-        assert len(entries) == 2  # The inspect-all instruction and one final disposition.
+        assert len(entries) == 1  # Only the final disposition is recorded.
     for viewer in ("inspector", "supervisor", "admin"):
         login(client, viewer)
         (selected,) = client.get("/api/v1/lots").json()
@@ -250,3 +249,129 @@ def test_claim_pack_contains_evidence_and_records_the_zip_checksum_in_audit(clie
         assert entry is not None and entry.after is not None
         assert entry.after["inspections"] == {codes[0]: insp_id}
         assert entry.after["zip_sha256"] == hashlib.sha256(r.content).hexdigest()
+
+
+def test_claim_remains_bound_to_signed_inspection(client: TestClient) -> None:
+    lot_id, (code,) = _lot(client, "HISTORY", 1)
+    first = _inspect_to_verdict(client, code)
+    login(client, "supervisor")
+    assert (
+        client.post(
+            f"/api/v1/inspections/{first}/decision", json={"final_verdict": "REJECT", "reason": "defect"}
+        ).status_code
+        == 200
+    )
+    url = f"/api/v1/lots/{lot_id}"
+    assert client.post(url + "/decision", json={"decision": "REJECT", "reason": "defect"}).status_code == 200
+    login(client, "merchandiser")
+    original = client.get(url + "/claim-pack.zip")
+    assert original.status_code == 200
+    second = _inspect_to_verdict(client, code)
+    login(client, "merchandiser")
+    current = client.get(url + "/verdict").json()
+    assert current["rolls"][0]["inspection_id"] == second
+    assert current["claim_eligible"]
+    assert client.get(url + "/claim-pack.zip").content == original.content
+    assert client.get(url + "/claim-pack.zip?version=1").content == original.content
+    assert client.get(url + "/claim-pack.zip?version=2").status_code == 404
+    assert client.get("/api/v1/suppliers/scorecard").json()
+    with get_sessionmaker()() as db:
+        entries = list(db.scalars(select(AuditLog).where(AuditLog.action == "claim.pack")))
+        assert all(e.after and e.after["inspections"] == {code: first} for e in entries)
+
+
+def test_new_revision_preserves_cutting_receipt_and_needs_fresh_review(client: TestClient) -> None:
+    lot_id, (code,) = _lot(client, "REVISION", 1)
+    run = _inspect_to_verdict(client, code)
+    url = f"/api/v1/inspections/{run}"
+    login(client, "supervisor")
+    assert client.get("/api/v1/lots?progress=awaiting_qc").json()[0]["rolls_inspected"] == 1
+    assert client.post(url + "/decision", json={"final_verdict": "ACCEPT", "reason": "checked"}).status_code == 200
+    assert client.get("/api/v1/lots?progress=decided").json()[0]["rolls_decided"] == 1
+    assert client.post(url + "/cutting/approve").status_code == 200
+    login(client, "cutting")
+    acknowledgment = client.post(url + "/cutting/acknowledge").json()
+    assert acknowledgment["status"] == "acknowledged"
+    login(client, "store")
+    rolls_url = f"/api/v1/rolls?lot_id={lot_id}"
+    roll = client.get(rolls_url).json()[0]
+    changes = f"/api/v1/rolls/{roll['id']}/corrections"
+    req = client.post(
+        changes, json=dict(mill_roll_no="R0", declared_length_yd=99, declared_width_in=55, reason="correct measurement")
+    )
+    assert req.status_code == 201
+    login(client, "cutting")
+    assert client.get(rolls_url).json()[0]["pending_correction"] is None
+    login(client, "supervisor")
+    lot_url = f"/api/v1/lots/{lot_id}"
+    accept = {"decision": "ACCEPT", "reason": "checked"}
+    assert client.post(lot_url + "/decision", json=accept).status_code == 409
+    assert client.post(changes + "/review", json={"request_id": req.json()["id"], "approve": True}).status_code == 200
+    current = client.get(rolls_url).json()[0]
+    assert current["revision"] == 2 and current["supervisor_decision"] is None
+    assert client.get(lot_url).json()["rolls_inspected"] == 0
+    assert client.get(lot_url + "/verdict").json()["status"] == "PENDING_ROLLS"
+    assert client.post(lot_url + "/decision", json=accept).status_code == 409
+    assert client.get(url).json()["roll"]["declared_length_yd"] == 100
+    previous = client.get(url + "/cutting").json()
+    assert previous["approval_block_reason"] == "superseded"
+    assert previous["acknowledged_at"] == acknowledgment["acknowledged_at"]
+    assert client.get("/api/v1/cutting").json() == []
+    fresh = _inspect_to_verdict(client, code)
+    login(client, "supervisor")
+    assert client.get(f"/api/v1/inspections/{fresh}").json()["roll"]["declared_length_yd"] == 99
+    assert client.get(lot_url).json()["rolls_inspected"] == 1
+    assert client.get(lot_url).json()["rolls_decided"] == 0
+
+
+def test_first_claim_after_reinspection_and_later_evidence_versions(client: TestClient) -> None:
+    import io
+    import zipfile
+
+    from threadeye.db.models import ClaimArchive, OperationRun
+    from threadeye.services import storage
+
+    lot_id, (code,) = _lot(client, "CH-LATE-CLAIM", 1)
+    first = _inspect_to_verdict(client, code)
+    login(client, "supervisor")
+    assert client.post(
+        f"/api/v1/inspections/{first}/decision", json={"final_verdict": "REJECT", "reason": "hole"}
+    ).is_success
+    url = f"/api/v1/lots/{lot_id}"
+    assert client.post(url + "/decision", json={"decision": "REJECT", "reason": "hole"}).is_success
+    second = _inspect_to_verdict(client, code)
+    login(client, "supervisor")
+    assert client.post(
+        f"/api/v1/inspections/{second}/decision", json={"final_verdict": "ACCEPT", "reason": "checked"}
+    ).is_success
+    login(client, "merchandiser")
+    download = url + "/claim-pack.zip"
+    original = client.get(download)
+    assert original.headers["X-Claim-Version"] == "1"
+    with get_sessionmaker()() as db:
+        lot = db.get(Lot, UUID(lot_id))
+        assert lot and lot.decision_by
+        storage.put(db, "fixtures/clip.mp4", b"sample evidence", "video/mp4")
+        db.add(
+            OperationRun(
+                kind="clip",
+                status="completed",
+                inspection_id=UUID(first),
+                actor_id=lot.decision_by,
+                inputs={},
+                result={"storage_key": "fixtures/clip.mp4"},
+            )
+        )
+        db.commit()
+    latest = client.get(download)
+    assert latest.headers["X-Claim-Version"] == "2"
+    assert any(f.endswith(".mp4") for f in zipfile.ZipFile(io.BytesIO(latest.content)).namelist())
+    assert client.get(download + "?version=1").content == original.content
+    assert client.get(url + "/verdict").json()["claim_versions"] == [2, 1]
+    with get_sessionmaker()() as db:
+        archive = db.get(ClaimArchive, (UUID(lot_id), 1))
+        assert archive and archive.manifest["inspections"] == {code: first}
+        storage.put(db, f"claims/{lot_id}/1-{archive.sha256}.zip", b"damaged", "application/zip")
+        db.commit()
+    assert client.get(download + "?version=1").status_code == 409
+    assert client.get(download).content == latest.content

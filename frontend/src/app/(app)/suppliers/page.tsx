@@ -1,5 +1,7 @@
 "use client";
 
+import { RequestError } from "@/components/RequestError";
+
 import { useFormatter, useTranslations } from "next-intl";
 import { PermissionNotice } from "@/components/PermissionNotice";
 import { ClaimPackButton } from "@/components/ClaimPackButton";
@@ -95,7 +97,7 @@ export default function SuppliersPage() {
   const canView = hasPerm(me, "suppliers.scorecard");
   const canClaim = hasPerm(me, "claims.write");
   const format = useFormatter();
-  const { data: cards, isPending: loading, isError } = useScorecards(canView);
+  const { data: cards, isPending: loading, isError, error: loadError, refetch: retry } = useScorecards(canView);
   const MILLS = useMemo(() => (cards ?? []).filter((c) => c.rolls_inspected > 0).map(toMill), [cards]);
   // The last six months, as the API counts them (oldest first).
   const MONTHS = useMemo(
@@ -158,7 +160,7 @@ export default function SuppliersPage() {
           <p>{bi("This does not mean there are no deliveries or inspections. QC supervisors, merchandisers, management and admins can view this information.",
             "এর অর্থ চালান বা পরিদর্শনের তথ্য নেই—এমন নয়। QC সুপারভাইজার, মার্চেন্ডাইজার, ম্যানেজমেন্ট ও অ্যাডমিন এই তথ্য দেখতে পারেন।")}</p>
         </PermissionNotice>
-      : isError ? <p role="alert" className="text-red-700">{bi("Could not load mill scorecards. Please try again.", "মিলের স্কোরকার্ড লোড করা যায়নি। আবার চেষ্টা করুন।")}</p>
+      : isError ? <RequestError error={loadError} retry={retry} />
         : <p className="text-slate-500">{t("common.loading")}</p>}
     </div>
   );

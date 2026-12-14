@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import type { paths } from "./schema";
 import { ApiError, api, type Me } from "./client";
 
 export function useMe() {
@@ -36,7 +37,7 @@ export function useSystemStatus(enabled = true) {
     refetchInterval: 10_000,
     queryFn: async () => {
       const { data, response } = await api.GET("/api/v1/system/status");
-      if (!data) throw new ApiError(response.status, "status unavailable");
+      if (!data?.worker || !data.active_provider) throw new ApiError(response.ok ? 502 : response.status, "status unavailable");
       return data;
     },
   });
@@ -73,8 +74,24 @@ async function must<T>(p: Promise<{ data?: T; response: Response }>, what: strin
   return data;
 }
 
-export function useLots(enabled = true) {
-  return useQuery({ queryKey: ["lots"], enabled, queryFn: () => must(api.GET("/api/v1/lots"), "lots") });
+export function useLots(enabled = true, q = "") {
+  return useQuery({
+    queryKey: q ? ["lots", "search", q] : ["lots"], enabled,
+    queryFn: () => must(api.GET("/api/v1/lots", { params: { query: { q: q || undefined } } }), "lots"),
+  });
+}
+
+export type LotFilters = NonNullable<paths["/api/v1/lots"]["get"]["parameters"]["query"]>;
+
+export function useLotPage(query: LotFilters) {
+  return useQuery({
+    queryKey: ["lots", "page", query],
+    queryFn: async () => {
+      const { data, response } = await api.GET("/api/v1/lots", { params: { query } });
+      if (!data) throw new ApiError(response.status, "lots unavailable");
+      return { rows: data, total: Number(response.headers.get("X-Total-Count") ?? data.length) };
+    },
+  });
 }
 
 export function useRegistrationSuggestions(enabled = true) {
@@ -100,14 +117,6 @@ export function useLotRolls(id: string) {
   });
 }
 
-export function useSampling(id: string) {
-  return useQuery({
-    queryKey: ["lot-sampling", id],
-    queryFn: () =>
-      must(api.GET("/api/v1/lots/{lot_id}/sampling-suggestion", { params: { path: { lot_id: id } } }), "sampling"),
-  });
-}
-
 export function useLotVerdict(id: string) {
   return useQuery({
     queryKey: ["lot-verdict", id],
@@ -123,7 +132,7 @@ export function useScorecards(enabled = true) {
   });
 }
 
-export function useMasterData(enabled = true) {
+export function useMasterData(enabled = true, includeProfiles = true) {
   const suppliers = useQuery({
     queryKey: ["suppliers"],
     enabled,
@@ -132,7 +141,7 @@ export function useMasterData(enabled = true) {
   const buyers = useQuery({ queryKey: ["buyers"], enabled, queryFn: () => must(api.GET("/api/v1/buyers"), "buyers") });
   const profiles = useQuery({
     queryKey: ["rule-profiles"],
-    enabled,
+    enabled: enabled && includeProfiles,
     queryFn: () => must(api.GET("/api/v1/rule-profiles"), "profiles"),
   });
   return { suppliers, buyers, profiles };

@@ -1,5 +1,7 @@
 "use client";
 
+import { RequestError } from "@/components/RequestError";
+
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -65,7 +67,7 @@ export default function DashboardPage() {
       <p>{bi("Inspection date (Dhaka)", "পরীক্ষার তারিখ (ঢাকা)")} · {dateLabel} · {me?.display_name}</p>
     </header>
     {enabled && <>
-      {query.isError && <p role="alert" className={styles.notice} data-tone="red">{bi("Dashboard could not be loaded.", "হিসাব আনা যায়নি।")}</p>}
+      {query.isError && <RequestError error={query.error} retry={query.refetch} />}
       <Card className={styles.panel}><div className={styles.filters}>
         <div className={`${styles.field} ${styles.dateField}`}>
           <label htmlFor="inspection-date">{bi("Date", "তারিখ")}</label>

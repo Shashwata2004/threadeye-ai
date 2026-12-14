@@ -46,6 +46,7 @@ class ClaimRoll:
     decision_reason: str | None
     defects: dict[str, int]
     """Confirmed defects by class."""
+    source_note: str = ""
 
 
 @dataclass(frozen=True)
@@ -173,15 +174,13 @@ def build_claim_letter(c: ClaimData) -> bytes:
     _para(pdf, "Sincerely,")
     _para(pdf, f"{c.signed_by}\nQuality control (receiving), {c.buyer}", bold=True)
 
-    if c.simulated_video or c.simulated_detections:
+    if c.simulated_video or c.simulated_detections or c.demo_data:
         pdf.ln(2)
         pdf.set_text_color(160, 90, 0)
-        note = (
-            "SIMULATED: the roll video and the detections are simulated, not real AI."
-            if c.simulated_detections
-            else "SIMULATED VIDEO: the roll video is simulated from a public fabric dataset; the defects were found "
-            f"by our trained model ({c.provider_label})."
-        )
-        _para(pdf, note + (" Mill, buyer and challan are demo data." if c.demo_data else ""), 8, bold=True, h=4.2)
+        for roll in c.rolls:
+            if roll.source_note:
+                _para(pdf, f"{roll.roll_code}: {roll.source_note}.", 8, bold=True, h=4.2)
+        if c.demo_data:
+            _para(pdf, "This delivery contains demo data.", 8, bold=True, h=4.2)
         pdf.set_text_color(0, 0, 0)
     return bytes(pdf.output())

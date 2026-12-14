@@ -53,6 +53,7 @@ from threadeye.core.runner import RunnerEvent
 from threadeye.db import audit
 from threadeye.db.models import (
     Buyer,
+    ClaimArchive,
     CuttingPlan,
     DefectRow,
     Inspection,
@@ -159,6 +160,9 @@ def _snapshot(db: Session, insp: Inspection, session_id: uuid.UUID | None) -> In
         .where(Roll.id == insp.roll_id)
     ).one()
     roll, lot, supplier, buyer, profile, inspector_name, decider_name, score, verdict = row
+    fields = receiving.historical_fields(db, roll, insp)
+    width = float(fields["declared_width_in"])
+    length = float(fields["declared_length_yd"])
     verdict = (verdict or {}) if insp.finalized_at else {}
     info = _dataset(insp)
     track = datasets.track_source(info).track() if info else []
@@ -170,17 +174,13 @@ def _snapshot(db: Session, insp: Inspection, session_id: uuid.UUID | None) -> In
         measured_length_yd=insp.measured_length_yd,
         measured_width_in=insp.measured_width_in,
         measurement_checks={
-            "width_delta_in": round(insp.measured_width_in - roll.declared_width_in, 3)
-            if insp.measured_width_in
-            else None,
-            "width_within_tolerance": abs(insp.measured_width_in - roll.declared_width_in)
+            "width_delta_in": round(insp.measured_width_in - width, 3) if insp.measured_width_in else None,
+            "width_within_tolerance": abs(insp.measured_width_in - width)
             <= float((profile.rules.get("width_check") or {}).get("tolerance_in", 0.5))
             if insp.measured_width_in and profile
             else None,
-            "length_reference_yd": info.roll_length_yd if info else roll.declared_length_yd,
-            "length_delta_yd": round(
-                insp.measured_length_yd - (info.roll_length_yd if info else roll.declared_length_yd), 3
-            )
+            "length_reference_yd": info.roll_length_yd if info else length,
+            "length_delta_yd": round(insp.measured_length_yd - (info.roll_length_yd if info else length), 3)
             if insp.measured_length_yd
             else None,
         },
@@ -219,9 +219,9 @@ def _snapshot(db: Session, insp: Inspection, session_id: uuid.UUID | None) -> In
         frame_count=len(track),
         roll=RollContext(
             roll_code=roll.roll_code,
-            mill_roll_no=roll.mill_roll_no,
-            declared_length_yd=roll.declared_length_yd,
-            declared_width_in=roll.declared_width_in,
+            mill_roll_no=fields["mill_roll_no"],
+            declared_length_yd=length,
+            declared_width_in=width,
             lot_id=lot.id,
             challan_no=lot.challan_no,
             supplier=supplier.name if supplier else "",
@@ -840,25 +840,48 @@ ZIP: dict[int | str, dict[str, Any]] = {200: {"content": {"application/zip": {}}
 def claim_pack(
     lot_id: uuid.UUID,
     request: Request,
+    version: int | None = Query(None, ge=1),
     actor: User = Depends(require(Perm.CLAIMS_WRITE)),
     db: Session = Depends(get_db),
 ) -> Response:
-    lot = db.get(Lot, lot_id)
+    # Serialize archive creation with decisions and corrections. Reuse exact bytes on retries.
+    lot = db.get(Lot, lot_id, with_for_update=True)
     if lot is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "lot not found")
-    summary = receiving.lot_summary(db, lot)
+        raise HTTPException(404, "lot not found")
+    archive = db.scalar(
+        select(ClaimArchive).where(ClaimArchive.lot_id == lot_id).order_by(ClaimArchive.version.desc()).limit(1)
+    )
+    if version is not None:
+        archive = db.get(ClaimArchive, (lot_id, version))
+        if not archive:
+            raise HTTPException(404, "Claim version not found.")
+        return _archived_claim(db, lot, actor, request, archive)
+    summary = receiving.lot_summary(db, lot, signed=True)
     failed = [
-        i
-        for i in summary.rolls
-        if i.inspection is not None and i.inspection.final_verdict in receiving.ROLL_FAILED_DECISIONS
+        i for i in summary.rolls if i.inspection and i.inspection.final_verdict in receiving.ROLL_FAILED_DECISIONS
     ]
     blocked = receiving.claim_block_reason(lot.decision, len(failed))
-    if blocked:
-        raise HTTPException(status.HTTP_409_CONFLICT, blocked)
+    if blocked or lot.decision_at is None:
+        raise HTTPException(409, blocked or "Missing delivery signature.")
+    ids = {i.roll.roll_code: str(i.inspection.id) for i in failed if i.inspection}
+    clips = list(
+        db.scalars(
+            select(OperationRun)
+            .where(
+                OperationRun.inspection_id.in_([i.inspection.id for i in failed if i.inspection]),
+                OperationRun.kind == "clip",
+                OperationRun.status == "completed",
+            )
+            .order_by(OperationRun.id)
+        )
+    )
+    clip_ids = [str(clip.id) for clip in clips if clip.result]
+    if archive and archive.manifest["inspections"] == ids and archive.manifest["clips"] == clip_ids:
+        return _archived_claim(db, lot, actor, request, archive)
     files: dict[str, bytes] = {}
     rolls: list[ClaimRoll] = []
     sim_video = sim_detections = False
-    provider = ""
+    providers: set[str] = set()
     for item in failed:
         insp = item.inspection
         assert insp is not None
@@ -866,12 +889,8 @@ def claim_pack(
         files[f"rolls/{item.roll.roll_code}/report.pdf"] = report
         for no, jpeg in sorted(crops.items()):
             files[f"photos/{item.roll.roll_code}/{no}.jpg"] = jpeg
-        for clip in db.scalars(
-            select(OperationRun).where(
-                OperationRun.inspection_id == insp.id, OperationRun.kind == "clip", OperationRun.status == "completed"
-            )
-        ):
-            if clip.result:
+        for clip in clips:
+            if clip.inspection_id == insp.id and clip.result:
                 files[f"clips/{item.roll.roll_code}/{clip.id}.mp4"] = storage.get(db, clip.result["storage_key"])
         confirmed = Counter(
             d.current_cls for d in live.defects(db, insp) if d.kind == "defect" and d.status == "confirmed"
@@ -879,8 +898,13 @@ def claim_pack(
         rolls.append(
             ClaimRoll(
                 roll_code=item.roll.roll_code,
-                mill_roll_no=item.roll.mill_roll_no,
-                declared_length_yd=item.roll.declared_length_yd,
+                mill_roll_no=snap.roll.mill_roll_no,
+                source_note=(
+                    f"{'simulated' if snap.is_simulated else 'recorded'} video, "
+                    f"{'simulated detections' if snap.provider.is_simulated else 'trained detector'} "
+                    f"({snap.provider.provider_id}@{snap.provider.version})"
+                ),
+                declared_length_yd=snap.roll.declared_length_yd,
                 yards_inspected=insp.yards_inspected,
                 points_total=insp.points_total,
                 points_per_100=insp.points_per_100,
@@ -891,7 +915,7 @@ def claim_pack(
         )
         sim_video |= snap.is_simulated
         sim_detections |= snap.provider.is_simulated
-        provider = f"{snap.provider.display_name} ({snap.provider.provider_id}@{snap.provider.version})"
+        providers.add(f"{snap.provider.display_name} ({snap.provider.provider_id}@{snap.provider.version})")
     supplier = db.get(Supplier, lot.supplier_id)
     buyer = db.get(Buyer, lot.buyer_id)
     profile = db.get(RuleProfileRow, lot.rule_profile_id)
@@ -921,11 +945,11 @@ def claim_pack(
             rolls=rolls,
             lot_decision=lot.decision,
             lot_decision_reason=lot.decision_reason,
-            signed_by=(signer or actor).display_name,
+            signed_by=(lot.decision_snapshot or {}).get("signed_by", (signer or actor).display_name),
             generated_at=now,
             simulated_video=sim_video,
             simulated_detections=sim_detections,
-            provider_label=provider,
+            provider_label=", ".join(sorted(providers)),
             demo_data=lot.is_sample_data or supplier.is_sample_data,
             files=enclosed,
         )
@@ -936,6 +960,42 @@ def claim_pack(
             packed = zipfile.ZIP_STORED if path.endswith((".jpg", ".pdf")) else zipfile.ZIP_DEFLATED
             z.writestr(zipfile.ZipInfo(path, date_time=now.timetuple()[:6]), data, compress_type=packed)
     content = buf.getvalue()
+    number = archive.version + 1 if archive else 1
+    digest = hashlib.sha256(content).hexdigest()
+    record = ClaimArchive(
+        lot_id=lot.id,
+        version=number,
+        sha256=digest,
+        manifest={
+            "rolls": [r.roll_code for r in rolls],
+            "files": len(files),
+            "inspections": ids,
+            "clips": clip_ids,
+            "file_hashes": {path: hashlib.sha256(data).hexdigest() for path, data in files.items()},
+        },
+    )
+    storage.put(db, _archive_key(record), content, "application/zip")
+    db.add(record)
+    return _claim_response(db, lot, actor, request, record, content)
+
+
+def _archive_key(archive: ClaimArchive) -> str:
+    return f"claims/{archive.lot_id}/{archive.version}-{archive.sha256}.zip"
+
+
+def _archived_claim(db: Session, lot: Lot, actor: User, request: Request, archive: ClaimArchive) -> Response:
+    try:
+        content = storage.get(db, _archive_key(archive))
+    except FileNotFoundError as exc:
+        raise HTTPException(409, "Archived evidence unavailable.") from exc
+    if hashlib.sha256(content).hexdigest() != archive.sha256:
+        raise HTTPException(409, "Archived evidence failed integrity verification.")
+    return _claim_response(db, lot, actor, request, archive, content)
+
+
+def _claim_response(
+    db: Session, lot: Lot, actor: User, request: Request, archive: ClaimArchive, content: bytes
+) -> Response:
     audit.record(
         db,
         action="claim.pack",
@@ -943,20 +1003,23 @@ def claim_pack(
         actor_role=actor.role,
         entity_type="lot",
         entity_id=str(lot.id),
-        after={
-            "rolls": [r.roll_code for r in rolls],
-            "files": len(files),
-            "inspections": {i.roll.roll_code: str(i.inspection.id) for i in failed if i.inspection},
-            "zip_sha256": hashlib.sha256(content).hexdigest(),
-        },
         ip=client_ip(request),
+        after={
+            **{key: archive.manifest[key] for key in ("rolls", "files", "inspections")},
+            "version": archive.version,
+            "zip_sha256": archive.sha256,
+        },
     )
     db.commit()
-    name = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in lot.challan_no)
+    name = "".join(ch if (ch.isascii() and ch.isalnum()) or ch in "-_" else "-" for ch in lot.challan_no)
     return Response(
         content,
         media_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="claim-pack-{name}.zip"', "Cache-Control": "no-store"},
+        headers={
+            "X-Claim-Version": str(archive.version),
+            "Content-Disposition": f'attachment; filename="claim-pack-{name}.zip"',
+            "Cache-Control": "no-store",
+        },
     )
 
 

@@ -54,7 +54,7 @@ def test_register_a_five_roll_lot_and_print_labels(client: TestClient) -> None:
     login(client, "store")
     lot = new_lot(client)
     assert lot["rule_profile"]["name"] == "Default 4-point"
-    assert lot["sampling_pct"] == 10.0
+    assert lot["sampling_pct"] == 100.0
     assert lot["is_sample_data"] is True  # fictional mill and buyer propagate the flag
     assert lot["status"] == "registered"
 
@@ -70,7 +70,7 @@ def test_register_a_five_roll_lot_and_print_labels(client: TestClient) -> None:
     assert client.get(f"/api/v1/lots/{lot['id']}").json()["rolls_registered"] == 5
 
     s = client.get(f"/api/v1/lots/{lot['id']}/sampling-suggestion").json()
-    assert (s["total_rolls"], s["suggested_count"], s["registered_rolls"]) == (5, 1, 5)
+    assert (s["total_rolls"], s["suggested_count"], s["registered_rolls"]) == (5, 5, 5)
 
     pdf = client.get(f"/api/v1/lots/{lot['id']}/labels.pdf")
     assert pdf.status_code == 200
@@ -333,3 +333,105 @@ def test_roll_video_batch_and_challan_deletion(
         assert db.get(Blob, f"datasets/{original_dataset}/video-parts/000") is None
         assert db.get(Blob, f"datasets/{remapped_dataset}/video-parts/000") is None
         assert db.get(Setting, datasets.upload_registry_key(uuid.UUID(rolls[0]["id"]))) is None
+
+
+def test_receiving_validation_status_and_lookup(client: TestClient) -> None:
+    login(client, "store")
+    assert client.get("/api/v1/system/status").json()["sample_data_present"] is False
+    lot = new_lot(client, "CH-017")
+    assert client.get("/api/v1/system/status").json()["sample_data_present"] is True
+    supplier, buyer = refs(client)
+    for field in ("challan_no", "fabric_type"):
+        body = dict(
+            challan_no="CH-016",
+            supplier_id=supplier,
+            buyer_id=buyer,
+            fabric_type="Twill",
+            received_at="2026-10-04",
+            declared_rolls=10,
+        )
+        body[field] = "  \t "
+        assert client.post("/api/v1/lots", json=body).status_code == 422
+    roll = client.post(f"/api/v1/lots/{lot['id']}/rolls", json={"rolls": ROLLS[:1]}).json()[0]
+    new_lot(client, "CH-018")
+    for search in ("CH-017", roll["roll_code"].lower()):
+        result = client.get("/api/v1/lots", params={"q": search, "limit": 1, "progress": "pending"})
+        assert result.headers["X-Total-Count"] == "1" and result.json()[0]["id"] == lot["id"]
+    assert client.get("/api/v1/lots?offset=1&limit=1").json()[0]["id"] == lot["id"]
+    assert client.get("/api/v1/lots?q=%25").json() == []
+    assert client.get("/api/v1/lots?date_from=2026-10-05&date_to=2026-10-01").status_code == 422
+
+
+def test_inspected_roll_changes_require_review(client: TestClient) -> None:
+    login(client, "store")
+    lot = new_lot(client)
+    roll = client.post(f"/api/v1/lots/{lot['id']}/rolls", json={"rolls": ROLLS[:1]}).json()[0]
+    run = _start(client, roll["roll_code"])
+    url = f"/api/v1/rolls/{roll['id']}"
+    login(client, "store")
+    change = {**ROLLS[0], "declared_length_yd": 80}
+    assert client.patch(url, json=change).status_code == 409
+    payload = {**change, "reason": "correct mill invoice"}
+    req = client.post(url + "/corrections", json=payload)
+    assert req.status_code == 201
+    assert client.post(url + "/corrections", json=payload).status_code == 409
+    body = {"approve": True, "request_id": req.json()["id"]}
+    assert client.post(url + "/corrections/review", json=body).status_code == 403
+    login(client, "supervisor")
+    assert client.post(url + "/corrections/review", json=body).status_code == 409
+    assert client.post(f"/api/v1/inspections/{run['id']}/abort").status_code == 200
+    assert client.post(url + "/corrections/review", json=body).status_code == 200
+    assert client.post(url + "/corrections/review", json=body).status_code == 409
+    assert client.get(url).json()["declared_length_yd"] == 80
+    assert client.get(f"/api/v1/inspections/{run['id']}").json()["roll"]["declared_length_yd"] == 101
+
+
+def test_large_lot_list_has_constant_query_count(client: TestClient) -> None:
+    from sqlalchemy import event
+
+    from threadeye.db.models import Lot
+    from threadeye.db.session import get_engine
+
+    login(client, "store")
+    lot = new_lot(client, "BULK-0000")
+    with get_sessionmaker()() as db:
+        first = db.get(Lot, uuid.UUID(lot["id"]))
+        assert first
+        db.add_all(
+            Lot(
+                challan_no=f"BULK-{i:04}",
+                buyer_id=first.buyer_id,
+                supplier_id=first.supplier_id,
+                received_at=first.received_at,
+                rule_profile_id=first.rule_profile_id,
+                sampling_pct=100,
+                fabric_type=first.fabric_type,
+                declared_rolls=1,
+            )
+            for i in range(1, 1000)
+        )
+        db.commit()
+    params = dict(
+        supplier_id=lot["supplier"]["id"],
+        buyer_id=lot["buyer"]["id"],
+        date_from="2026-10-04",
+        date_to="2026-10-04",
+        sort="challan",
+        q="BULK",
+    )
+    calls: list[object] = []
+
+    def record(*args: object) -> None:
+        calls.append(args[2])
+
+    engine = get_engine()
+    for size in (25, 200):
+        calls.clear()
+        event.listen(engine, "before_cursor_execute", record)
+        try:
+            result = client.get("/api/v1/lots", params={**params, "offset": 1000 - size, "limit": size})
+        finally:
+            event.remove(engine, "before_cursor_execute", record)
+        assert result.headers["X-Total-Count"] == "1000"
+        assert len(result.json()) == size and result.json()[-1]["challan_no"] == "BULK-0999"
+        assert len(calls) <= 5

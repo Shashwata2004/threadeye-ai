@@ -11,7 +11,7 @@ from pydantic import Field, StringConstraints, model_validator
 from threadeye.api.schemas.common import ApiModel
 
 RollStatus = Literal["registered", "in_inspection", "inspected", "on_hold", "released", "returned"]
-LotVerdict = Literal["PENDING_SAMPLE", "ACCEPT", "HOLD_INSPECT_ALL", "ACCEPT_WITH_REJECTS", "REJECT"]
+LotVerdict = Literal["PENDING_ROLLS", "PENDING_SAMPLE", "ACCEPT", "HOLD_INSPECT_ALL", "ACCEPT_WITH_REJECTS", "REJECT"]
 LotDecision = Literal["ACCEPT", "ACCEPT_WITH_REJECTS", "REJECT", "INSPECT_ALL"]
 
 
@@ -22,7 +22,7 @@ class NamedRef(ApiModel):
 
 
 class SupplierIn(ApiModel):
-    name: str = Field(min_length=1, max_length=128)
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
     country: str | None = Field(default=None, max_length=64)
 
 
@@ -51,12 +51,12 @@ class RuleProfileSummary(ApiModel):
 
 
 class LotCreate(ApiModel):
-    challan_no: str = Field(min_length=1, max_length=64)
+    challan_no: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
     supplier_id: uuid.UUID | None = None
     supplier_name: str | None = Field(default=None, min_length=1, max_length=128)
     buyer_id: uuid.UUID
     order_ref: str | None = Field(default=None, max_length=64)
-    fabric_type: str = Field(min_length=1, max_length=128)
+    fabric_type: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
     colour: str | None = Field(default=None, max_length=64)
     received_at: date
     declared_rolls: int = Field(ge=1, le=10_000)
@@ -91,6 +91,8 @@ class LotOut(ApiModel):
     decision: LotDecision | None = Field(
         default=None, description="Recorded challan decision or full inspection instruction."
     )
+    rolls_inspected: int = 0
+    rolls_decided: int = 0
     rolls_registered: int
     is_sample_data: bool
     created_at: datetime
@@ -153,7 +155,29 @@ class RollOut(ApiModel):
     is_sample_data: bool
 
 
+class CorrectionIn(RollDetails):
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=500)]
+
+
+class CorrectionReview(ApiModel):
+    request_id: uuid.UUID
+    approve: bool
+
+
+class CorrectionOut(ApiModel):
+    id: uuid.UUID
+    before: RollDetails
+    proposed: RollDetails
+    reason: str
+    requested_at: datetime
+
+
 class RollListItem(RollOut):
+    open_inspection_id: uuid.UUID | None = None
+    open_status: str | None = None
+    revision: int = 1
+    edit_locked: bool = False
+    pending_correction: CorrectionOut | None = None
     supervisor_decision: str | None
 
 
@@ -207,6 +231,8 @@ class LotVerdictOut(ApiModel):
     rules: LotRulesOut
     rolls: list[LotRollVerdict]
     decision: LotDecisionOut | None
+    can_reject: bool = False
+    claim_versions: list[int] = Field(default_factory=list)
     claim_eligible: bool = False
 
 

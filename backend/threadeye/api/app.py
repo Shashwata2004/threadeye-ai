@@ -44,6 +44,7 @@ def create_app() -> FastAPI:
             CORSMiddleware,
             allow_origins=s.allowed_origin_list,
             allow_credentials=True,
+            expose_headers=["X-Total-Count"],
             allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
             allow_headers=["Content-Type", "Idempotency-Key", "Last-Event-ID", "X-Request-ID"],
         )

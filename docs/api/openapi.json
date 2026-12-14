@@ -2079,6 +2079,7 @@
           "receiving"
         ],
         "summary": "List Lots",
+        "description": "Filter deliveries and return the total before pagination in X-Total-Count.",
         "operationId": "list_lots_api_v1_lots_get",
         "parameters": [
           {
@@ -2089,6 +2090,146 @@
               "type": "boolean",
               "default": false,
               "title": "Include Archived"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 200,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "supplier_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Supplier Id"
+            }
+          },
+          {
+            "name": "buyer_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Buyer Id"
+            }
+          },
+          {
+            "name": "date_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "name": "date_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
+          {
+            "name": "progress",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending",
+                    "complete",
+                    "awaiting_qc",
+                    "decided"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Progress"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "newest",
+                "oldest",
+                "challan",
+                "received"
+              ],
+              "type": "string",
+              "default": "newest",
+              "title": "Sort"
             }
           }
         ],
@@ -2920,6 +3061,112 @@
             "description": "PDF document",
             "content": {
               "application/pdf": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rolls/{roll_id}/corrections": {
+      "post": {
+        "tags": [
+          "receiving"
+        ],
+        "summary": "Request Correction",
+        "operationId": "request_correction_api_v1_rolls__roll_id__corrections_post",
+        "parameters": [
+          {
+            "name": "roll_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Roll Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorrectionOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rolls/{roll_id}/corrections/review": {
+      "post": {
+        "tags": [
+          "receiving"
+        ],
+        "summary": "Review Correction",
+        "operationId": "review_correction_api_v1_rolls__roll_id__corrections_review_post",
+        "parameters": [
+          {
+            "name": "roll_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Roll Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionReview"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RollOut"
+                }
+              }
             }
           },
           "422": {
@@ -4005,6 +4252,23 @@
               "type": "string",
               "format": "uuid",
               "title": "Lot Id"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
             }
           }
         ],
@@ -5130,6 +5394,106 @@
         "additionalProperties": false,
         "type": "object",
         "title": "ContinuousRule"
+      },
+      "CorrectionIn": {
+        "properties": {
+          "mill_roll_no": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Mill Roll No"
+          },
+          "dye_lot": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dye Lot"
+          },
+          "declared_length_yd": {
+            "type": "number",
+            "maximum": 2000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Declared Length Yd"
+          },
+          "declared_width_in": {
+            "type": "number",
+            "maximum": 200.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Declared Width In"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mill_roll_no",
+          "declared_length_yd",
+          "declared_width_in",
+          "reason"
+        ],
+        "title": "CorrectionIn"
+      },
+      "CorrectionOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "before": {
+            "$ref": "#/components/schemas/RollDetails"
+          },
+          "proposed": {
+            "$ref": "#/components/schemas/RollDetails"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Requested At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "before",
+          "proposed",
+          "reason",
+          "requested_at"
+        ],
+        "title": "CorrectionOut"
+      },
+      "CorrectionReview": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Request Id"
+          },
+          "approve": {
+            "type": "boolean",
+            "title": "Approve"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "approve"
+        ],
+        "title": "CorrectionReview"
       },
       "CuttingNotificationOut": {
         "properties": {
@@ -7172,6 +7536,7 @@
               {
                 "type": "string",
                 "enum": [
+                  "PENDING_ROLLS",
                   "PENDING_SAMPLE",
                   "ACCEPT",
                   "HOLD_INSPECT_ALL",
@@ -7282,6 +7647,7 @@
               {
                 "type": "string",
                 "enum": [
+                  "PENDING_ROLLS",
                   "PENDING_SAMPLE",
                   "ACCEPT",
                   "HOLD_INSPECT_ALL",
@@ -7312,6 +7678,16 @@
             ],
             "title": "Decision",
             "description": "Recorded challan decision or full inspection instruction."
+          },
+          "rolls_inspected": {
+            "type": "integer",
+            "title": "Rolls Inspected",
+            "default": 0
+          },
+          "rolls_decided": {
+            "type": "integer",
+            "title": "Rolls Decided",
+            "default": 0
           },
           "rolls_registered": {
             "type": "integer",
@@ -7519,6 +7895,7 @@
           "status": {
             "type": "string",
             "enum": [
+              "PENDING_ROLLS",
               "PENDING_SAMPLE",
               "ACCEPT",
               "HOLD_INSPECT_ALL",
@@ -7566,6 +7943,18 @@
                 "type": "null"
               }
             ]
+          },
+          "can_reject": {
+            "type": "boolean",
+            "title": "Can Reject",
+            "default": false
+          },
+          "claim_versions": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Claim Versions"
           },
           "claim_eligible": {
             "type": "boolean",
@@ -8941,6 +9330,49 @@
           "is_sample_data": {
             "type": "boolean",
             "title": "Is Sample Data"
+          },
+          "open_inspection_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Inspection Id"
+          },
+          "open_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Status"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision",
+            "default": 1
+          },
+          "edit_locked": {
+            "type": "boolean",
+            "title": "Edit Locked",
+            "default": false
+          },
+          "pending_correction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CorrectionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "supervisor_decision": {
             "anyOf": [

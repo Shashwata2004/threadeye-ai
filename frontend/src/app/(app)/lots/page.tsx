@@ -5,20 +5,24 @@ import { useFormatter, useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
+import { RequestError } from "@/components/RequestError";
+import { useBi } from "@/components/screenKit";
 import { SampleBadge } from "@/components/badges";
 import { Button, Field, inputClass } from "@/components/form";
 import { api, hasPerm, type Lot } from "@/lib/api/client";
-import { errorDetail, useLots, useMasterData, useMe, useRegistrationSuggestions } from "@/lib/api/hooks";
+import { errorDetail, useLotPage, type LotFilters, useMasterData, useMe, useRegistrationSuggestions } from "@/lib/api/hooks";
 
 function today(): string {
-  return new Date().toISOString().slice(0, 10);
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Dhaka" }).format(new Date());
 }
 
 function NewLotForm({ onDone, canAddMill }: { onDone: () => void; canAddMill: boolean }) {
   const t = useTranslations("lots");
+  const bi = useBi();
   const router = useRouter();
   const queryClient = useQueryClient();
   const { suppliers, buyers, profiles } = useMasterData();
+  const missing = [suppliers, buyers, profiles].find(q => q.error);
   const { data: suggestions } = useRegistrationSuggestions();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -40,37 +44,47 @@ function NewLotForm({ onDone, canAddMill }: { onDone: () => void; canAddMill: bo
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    setBusy(true);
-    setError(null);
-    const { data, error: err } = await api.POST("/api/v1/lots", {
-      body: {
-        challan_no: form.challan_no,
-        supplier_id: form.supplier_id === "__new__" ? null : form.supplier_id,
-        supplier_name: form.supplier_id === "__new__" ? form.supplier_name.trim() : null,
-        buyer_id: form.buyer_id,
-        order_ref: form.order_ref || null,
-        fabric_type: form.fabric_type,
-        colour: form.colour || null,
-        received_at: form.received_at,
-        declared_rolls: Number(form.declared_rolls),
-        declared_total_yd: form.declared_total_yd ? Number(form.declared_total_yd) : null,
-        rule_profile_id: form.rule_profile_id || null,
-      },
-    });
-    setBusy(false);
-    if (!data) {
-      setError(t("errorGeneric", { detail: errorDetail(err) }));
+    if (busy) return;
+    if (!form.challan_no.trim() || !form.fabric_type.trim() || (form.supplier_id === "__new__" && !form.supplier_name.trim())) {
+      setError(bi("Enter a challan number, mill and fabric type.", "চালান নম্বর, মিল ও কাপড়ের ধরন লিখুন।"));
       return;
     }
-    if (form.supplier_id === "__new__") {
-      await queryClient.invalidateQueries({ queryKey: ["suppliers"] });
+    setBusy(true);
+    try {
+      setError(null);
+      const { data, error: err, response } = await api.POST("/api/v1/lots", {
+        body: {
+          challan_no: form.challan_no.trim(),
+          supplier_id: form.supplier_id === "__new__" ? null : form.supplier_id,
+          supplier_name: form.supplier_id === "__new__" ? form.supplier_name.trim() : null,
+          buyer_id: form.buyer_id,
+          order_ref: form.order_ref.trim() || null,
+          fabric_type: form.fabric_type.trim(),
+          colour: form.colour.trim() || null,
+          received_at: form.received_at,
+          declared_rolls: Number(form.declared_rolls),
+          declared_total_yd: form.declared_total_yd ? Number(form.declared_total_yd) : null,
+          rule_profile_id: form.rule_profile_id || null,
+        },
+      });
+      if (!data) {
+        setError(t("errorGeneric", { detail: errorDetail(err, response.status) }));
+        return;
+      }
+      if (form.supplier_id === "__new__") {
+        await queryClient.invalidateQueries({ queryKey: ["suppliers"] });
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["lots"] }),
+        queryClient.invalidateQueries({ queryKey: ["registration-suggestions"] }),
+      ]);
+      onDone();
+      router.push(`/lots/${data.id}`);
+    } catch {
+      setError(t("requestFailed"));
+    } finally {
+      setBusy(false);
     }
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["lots"] }),
-      queryClient.invalidateQueries({ queryKey: ["registration-suggestions"] }),
-    ]);
-    onDone();
-    router.push(`/lots/${data.id}`);
   }
 
   return (
@@ -133,7 +147,7 @@ function NewLotForm({ onDone, canAddMill }: { onDone: () => void; canAddMill: bo
       <Field label={t("declaredYd")}>
         <input
           type="number"
-          min={0}
+          min={0.01}
           step="0.01"
           value={form.declared_total_yd}
           onChange={set("declared_total_yd")}
@@ -153,6 +167,7 @@ function NewLotForm({ onDone, canAddMill }: { onDone: () => void; canAddMill: bo
           ))}
         </select>
       </Field>
+      {missing && <div className="sm:col-span-2"><RequestError error={missing.error} retry={missing.refetch} /></div>}
       {error && (
         <p role="alert" className="text-sm text-red-700 sm:col-span-2">
           {error}
@@ -175,12 +190,87 @@ function NewLotForm({ onDone, canAddMill }: { onDone: () => void; canAddMill: bo
   );
 }
 
+const PAGE_SIZE = 25;
+const initial = { q: "", supplier_id: "", buyer_id: "", date_from: "", date_to: "", progress: "", sort: "newest" };
+type Filters = typeof initial;
+
+function FiltersForm({ apply }: { apply: (filters: LotFilters) => void }) {
+  const bi = useBi();
+  const t = useTranslations("lots");
+  const [draft, setDraft] = useState(initial);
+  const { suppliers, buyers } = useMasterData(true, false);
+  const failed = [suppliers, buyers].find(query => query.error);
+  const bind = (name: keyof Filters) => ({
+    value: draft[name],
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setDraft({ ...draft, [name]: e.target.value }),
+  });
+  const all = bi("All", "সব");
+  return (
+    <form data-testid="lot-filters" className="space-y-3 rounded-xl border border-slate-200 bg-white p-4"
+      onSubmit={e => {
+        e.preventDefault();
+        apply(Object.fromEntries(Object.entries(draft).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v)));
+      }}>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Field label={bi("Search", "খুঁজুন")} wide>
+          <input type="search" className={inputClass} maxLength={128} placeholder={bi("Challan or roll number", "চালান বা রোল নম্বর")} {...bind("q")} />
+        </Field>
+        <Field label={t("mill")}>
+          <select className={inputClass} {...bind("supplier_id")}>
+            <option value="">{all}</option>
+            {suppliers.data?.map(mill => <option key={mill.id} value={mill.id}>{mill.name}</option>)}
+          </select>
+        </Field>
+        <Field label={t("buyer")}>
+          <select className={inputClass} {...bind("buyer_id")}>
+            <option value="">{all}</option>
+            {buyers.data?.map(buyer => <option key={buyer.id} value={buyer.id}>{buyer.name}</option>)}
+          </select>
+        </Field>
+        <Field label={bi("Received from", "প্রাপ্তির শুরুর তারিখ")}>
+          <input type="date" className={inputClass} max={draft.date_to} {...bind("date_from")} />
+        </Field>
+        <Field label={bi("Received through", "প্রাপ্তির শেষ তারিখ")}>
+          <input type="date" className={inputClass} min={draft.date_from} {...bind("date_to")} />
+        </Field>
+        <Field label={bi("Roll progress", "রোলের অগ্রগতি")}>
+          <select className={inputClass} {...bind("progress")}>
+            <option value="">{all}</option>
+            <option value="pending">{bi("Inspection pending", "পরীক্ষা বাকি")}</option>
+            <option value="complete">{bi("All inspected", "সব রোল পরীক্ষিত")}</option>
+            <option value="awaiting_qc">{bi("Awaiting QC", "QC সিদ্ধান্ত বাকি")}</option>
+            <option value="decided">{bi("All QC decisions recorded", "সব রোলের সিদ্ধান্ত হয়েছে")}</option>
+          </select>
+        </Field>
+        <Field label={bi("Sort by", "সাজান")}>
+          <select className={inputClass} {...bind("sort")}>
+            <option value="newest">{bi("Newest first", "নতুন আগে")}</option>
+            <option value="oldest">{bi("Oldest first", "পুরোনো আগে")}</option>
+            <option value="challan">{bi("Challan number", "চালান নম্বর")}</option>
+            <option value="received">{bi("Recently received", "সম্প্রতি প্রাপ্ত")}</option>
+          </select>
+        </Field>
+      </div>
+      {failed && <RequestError error={failed.error} retry={failed.refetch} />}
+      <div className="flex justify-end gap-2">
+        <Button variant="secondary" onClick={() => { setDraft(initial); apply({}); }}>{bi("Reset", "ফিল্টার সরান")}</Button>
+        <Button type="submit">{bi("Apply filters", "ফিল্টার করুন")}</Button>
+      </div>
+    </form>
+  );
+}
+
 export default function LotsPage() {
   const t = useTranslations();
   const format = useFormatter();
   const client = useQueryClient();
   const { data: me } = useMe();
-  const { data: lots, isLoading } = useLots();
+  const bi = useBi();
+  const [filters, setFilters] = useState<LotFilters>({});
+  const [offset, setOffset] = useState(0);
+  const { data: page, isLoading, error, refetch } = useLotPage({ ...filters, offset, limit: PAGE_SIZE });
+  const lots = page?.rows;
+  const total = page?.total ?? 0;
   const [creating, setCreating] = useState(false);
   const canWrite = hasPerm(me, "lots.write");
   const canAddMill = hasPerm(me, "master_data.write");
@@ -204,6 +294,7 @@ export default function LotsPage() {
         return;
       }
       client.setQueryData<Lot[]>(["lots"], (current) => current?.filter((lot) => lot.id !== selected.id));
+      if (offset && lots?.length === 1) setOffset(offset - PAGE_SIZE);
       dialog.current?.close();
       await Promise.all([
         client.invalidateQueries({ queryKey: ["lots"] }),
@@ -228,10 +319,18 @@ export default function LotsPage() {
       {!canWrite && me && <p className="text-sm text-slate-500">{t("lots.readOnly")}</p>}
       {creating && <NewLotForm canAddMill={canAddMill} onDone={() => setCreating(false)} />}
 
-      {isLoading ? (
+      <FiltersForm apply={next => { setOffset(0); setFilters(next); }} />
+      {!error && page && <nav className="flex flex-wrap items-center justify-between gap-2 text-sm" data-testid="lot-pagination">
+        <span aria-live="polite">{bi("Challans", "চালান")} · {format.number(page.rows.length ? offset + 1 : 0)}–{format.number(offset + page.rows.length)} / {format.number(total)}</span>
+        {(offset > 0 || total > PAGE_SIZE) && <div className="flex gap-2">
+          <Button variant="secondary" disabled={!offset} onClick={() => setOffset(offset - PAGE_SIZE)}>{bi("Previous", "আগের পাতা")}</Button>
+          <Button variant="secondary" disabled={offset + PAGE_SIZE >= total} onClick={() => setOffset(offset + PAGE_SIZE)}>{bi("Next", "পরের পাতা")}</Button>
+        </div>}
+      </nav>}
+      {error ? <RequestError error={error} retry={refetch} /> : isLoading ? (
         <p className="text-slate-500">{t("common.loading")}</p>
       ) : !lots?.length ? (
-        <p className="text-slate-500">{t("lots.empty")}</p>
+        <p className="text-slate-500">{Object.keys(filters).length ? bi("No matching challans.", "এই ফিল্টারে কোনো চালান পাওয়া যায়নি।") : t("lots.empty")}</p>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
           <table className="min-w-full text-sm">
@@ -242,6 +341,7 @@ export default function LotsPage() {
                 <th className="px-3 py-2">{t("lots.buyer")}</th>
                 <th className="px-3 py-2">{t("lots.fabric")}</th>
                 <th className="px-3 py-2">{t("lots.rolls")}</th>
+                <th className="px-3 py-2">{bi("Inspected · QC signed", "পরীক্ষিত · QC সিদ্ধান্ত")}</th>
                 <th className="px-3 py-2">{t("lots.received")}</th>
                 <th className="px-3 py-2">{t("lots.status")}</th>
                 {canDelete && <th scope="col" className="px-3 py-2">{t("lots.actions")}</th>}
@@ -261,6 +361,9 @@ export default function LotsPage() {
                   <td className="px-3 py-2">{lot.fabric_type}</td>
                   <td className="px-3 py-2 font-mono text-xs">
                     {lot.rolls_registered}/{lot.declared_rolls}
+                  </td>
+                  <td className="px-3 py-2 tabular-nums">
+                    {lot.rolls_inspected ?? 0}/{lot.declared_rolls} · {lot.rolls_decided ?? 0}/{lot.declared_rolls}
                   </td>
                   <td className="px-3 py-2 whitespace-nowrap">
                     {format.dateTime(new Date(lot.received_at), { dateStyle: "medium" })}

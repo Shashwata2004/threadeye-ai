@@ -1,10 +1,11 @@
-"""Receiving: register deliveries (lots) and rolls, suggest how many rolls to inspect.
+"""Receiving: register deliveries (lots), review corrections and sign decisions.
 
 Every mutation writes an audit row in the same transaction; the caller commits.
 """
 
 from __future__ import annotations
 
+import hashlib
 import re
 import tempfile
 import unicodedata
@@ -13,6 +14,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
@@ -29,6 +31,7 @@ from threadeye.db.models import (
     Lot,
     Machine,
     Roll,
+    RollCorrection,
     RuleProfileRow,
     Setting,
     Supplier,
@@ -135,7 +138,7 @@ def create_lot(db: Session, new: NewLot, actor: User, *, ip: str | None = None) 
     if exists:
         raise ReceivingError(409, "this challan is already registered for this mill")
     profile_row = resolve_profile(db, buyer.id, new.rule_profile_id)
-    sampling = new.sampling_pct if new.sampling_pct is not None else profile_of(profile_row).lot.min_sample_pct
+    sampling = 100.0  # Compatibility field. Every declared roll must be examined.
     lot = Lot(
         challan_no=new.challan_no.strip(),
         supplier_id=supplier.id,
@@ -282,6 +285,114 @@ def check_roll_capacity(db: Session, lot: Lot, count: int) -> None:
         raise ReceivingError(409, "the number of rolls would exceed the declared roll count")
 
 
+def locked_roll(db: Session, roll_id: uuid.UUID) -> Roll:
+    roll = db.get(Roll, roll_id)
+    if roll is None:
+        raise ReceivingError(404, "roll not found")
+    lot = lock_lot(db, roll.lot_id)
+    if lot.status == "archived":
+        raise ReceivingError(409, "Archived deliveries cannot be changed.")
+    roll = db.get(Roll, roll_id, populate_existing=True, with_for_update=True)
+    if roll is None:
+        raise ReceivingError(404, "roll not found")
+    return roll
+
+
+def has_history(db: Session, roll: Roll) -> bool:
+    return db.scalar(select(Inspection.id).where(Inspection.roll_id == roll.id).limit(1)) is not None
+
+
+def roll_fields(roll: Roll) -> dict[str, Any]:
+    return {
+        field: getattr(roll, field) for field in ("mill_roll_no", "declared_length_yd", "declared_width_in", "dye_lot")
+    }
+
+
+def historical_fields(db: Session, roll: Roll, insp: Inspection) -> dict[str, Any]:
+    if roll.revision == insp.roll_revision:
+        return roll_fields(roll)
+    before = db.scalar(
+        select(RollCorrection.before).where(
+            RollCorrection.roll_id == roll.id,
+            RollCorrection.revision == insp.roll_revision,
+            RollCorrection.approved.is_(True),
+        )
+    )
+    if before is None:
+        raise ReceivingError(409, "Missing roll revision")
+    return dict(before)
+
+
+def request_correction(
+    db: Session, roll_id: uuid.UUID, proposed: dict[str, Any], reason: str, actor: User
+) -> RollCorrection:
+    roll = locked_roll(db, roll_id)
+    if not has_history(db, roll):
+        raise ReceivingError(409, "Edit the uninspected roll directly.")
+    if db.scalar(select(RollCorrection.id).where(RollCorrection.roll_id == roll.id, RollCorrection.approved.is_(None))):
+        raise ReceivingError(409, "A correction is already pending.")
+    old = roll_fields(roll)
+    if old == proposed:
+        raise ReceivingError(422, "Change at least one roll detail.")
+    row = RollCorrection(
+        roll_id=roll.id, revision=roll.revision, before=old, proposed=proposed, reason=reason, requested_by=actor.id
+    )
+    db.add(row)
+    db.flush()
+    audit.record(
+        db,
+        action="roll.correction.request",
+        actor_user_id=actor.id,
+        actor_role=actor.role,
+        entity_type="roll",
+        entity_id=str(roll.id),
+        before=old,
+        after={"request_id": str(row.id), "reason": reason, "proposed": proposed},
+    )
+    return row
+
+
+def review_correction(db: Session, roll_id: uuid.UUID, request_id: uuid.UUID, approve: bool, actor: User) -> Roll:
+    roll = locked_roll(db, roll_id)
+    row = db.get(RollCorrection, request_id, with_for_update=True)
+    if not row or row.roll_id != roll.id or row.approved is not None or row.revision != roll.revision:
+        raise ReceivingError(409, "This correction is no longer pending.")
+    if row.requested_by == actor.id:
+        raise ReceivingError(403, "Another supervisor must review this correction.")
+    if approve:
+        if db.scalar(
+            select(Inspection.id)
+            .where(Inspection.roll_id == roll.id, Inspection.status != "aborted", Inspection.finalized_at.is_(None))
+            .limit(1)
+        ):
+            raise ReceivingError(409, "Finish or abort the current inspection before approval.")
+        if db.scalar(
+            select(Roll.id).where(
+                Roll.lot_id == roll.lot_id, Roll.mill_roll_no == row.proposed["mill_roll_no"], Roll.id != roll.id
+            )
+        ):
+            raise ReceivingError(409, "This mill roll number is already in use.")
+        for key, value in row.proposed.items():
+            setattr(roll, key, value)
+        roll.revision += 1
+        roll.status = "registered"
+        roll.label_printed_at = None
+    row.approved = approve
+    row.reviewed_at = datetime.now(UTC)
+    row.reviewed_by = actor.id
+    audit.record(
+        db,
+        action="roll.correction.approve" if approve else "roll.correction.decline",
+        actor_user_id=actor.id,
+        actor_role=actor.role,
+        entity_type="roll",
+        entity_id=str(roll.id),
+        before=row.before,
+        after={"request_id": str(row.id), "revision": roll.revision, "details": roll_fields(roll)},
+    )
+    return roll
+
+
 def update_roll(
     db: Session,
     roll_id: uuid.UUID,
@@ -293,12 +404,9 @@ def update_roll(
     actor: User,
     ip: str | None = None,
 ) -> Roll:
-    roll = db.get(Roll, roll_id)
-    if roll is None:
-        raise ReceivingError(404, "roll not found")
-    lock_lot(db, roll.lot_id)
-    roll = db.get(Roll, roll_id, populate_existing=True, with_for_update=True)
-    assert roll is not None
+    roll = locked_roll(db, roll_id)
+    if has_history(db, roll):
+        raise ReceivingError(409, "Inspected roll details require a reviewed correction.")
     clash = db.scalar(
         select(Roll.id).where(Roll.lot_id == roll.lot_id, Roll.mill_roll_no == mill_roll_no, Roll.id != roll_id)
     )
@@ -400,9 +508,6 @@ class SamplingSuggestion:
 
 
 def sampling_suggestion(db: Session, lot: Lot) -> SamplingSuggestion:
-    profile_row = db.get(RuleProfileRow, lot.rule_profile_id)
-    rules = profile_of(profile_row).lot if profile_row else default_profile().lot
-    rules = rules.model_copy(update={"min_sample_pct": lot.sampling_pct})
     total = max(lot.declared_rolls, roll_count(db, lot.id))
     # Mill history: completed inspections of this mill's rolls (verdicts arrive in M2).
     recent = db.scalar(
@@ -415,8 +520,8 @@ def sampling_suggestion(db: Session, lot: Lot) -> SamplingSuggestion:
     return SamplingSuggestion(
         total_rolls=total,
         registered_rolls=roll_count(db, lot.id),
-        suggested_count=required_sample(total, rules),
-        sampling_pct=lot.sampling_pct,
+        suggested_count=total,
+        sampling_pct=100.0,
         mill_recent_fail_rate=None,
         mill_recent_rolls=int(recent or 0),
     )
@@ -478,18 +583,26 @@ class LotSummary:
     rolls: list[LotRoll]
 
 
-def lot_summary(db: Session, lot: Lot) -> LotSummary:
+def lot_summary(db: Session, lot: Lot, *, signed: bool = False) -> LotSummary:
     """The lot verdict from the verdicts of its rolls (each roll's latest finalized inspection), under the lot's
     rule profile. The delivery counts as many rolls as declared, or as registered if more."""
     rolls = list(db.scalars(select(Roll).where(Roll.lot_id == lot.id).order_by(Roll.roll_code)))
     latest: dict[uuid.UUID, Inspection] = {}
     if rolls:
-        done = db.scalars(
+        done = (
             select(Inspection)
             .where(Inspection.roll_id.in_([r.id for r in rolls]), Inspection.finalized_at.is_not(None))
             .order_by(Inspection.finalized_at, Inspection.id)
         )
-        for insp in done:
+        if signed and lot.decision_snapshot:
+            ids = [uuid.UUID(item["inspection_id"]) for item in lot.decision_snapshot["items"]]
+            done = done.where(Inspection.id.in_(ids))
+        elif signed and lot.decision_at:
+            # Legacy records have no pinned IDs. Never substitute a later reinspection.
+            done = done.where(Inspection.finalized_at <= lot.decision_at)
+        elif not signed:
+            done = done.join(Roll, Roll.id == Inspection.roll_id).where(Inspection.roll_revision == Roll.revision)
+        for insp in db.scalars(done):
             latest[insp.roll_id] = insp
     items = [LotRoll(r, latest.get(r.id), roll_verdict(latest[r.id]) if r.id in latest else None) for r in rolls]
     row = db.get(RuleProfileRow, lot.rule_profile_id)
@@ -497,6 +610,21 @@ def lot_summary(db: Session, lot: Lot) -> LotSummary:
     total = max(lot.declared_rolls, len(rolls))
     result = lot_verdict(total, [i.verdict for i in items if i.verdict], rules)
     return LotSummary(result, total, rules, items)
+
+
+def can_reject(summary: LotSummary) -> bool:
+    # Preserve the buyer's prior minimum evidence threshold for early rejection only.
+    return summary.result.inspected >= max(1, required_sample(summary.total_rolls, summary.rules))
+
+
+def claim_items(db: Session, lot: Lot) -> list[LotRoll]:
+    if lot.decision not in {"REJECT", "ACCEPT_WITH_REJECTS"} or not lot.decision_at:
+        return []
+    return [
+        x
+        for x in lot_summary(db, lot, signed=True).rolls
+        if x.inspection and x.inspection.final_verdict in ROLL_FAILED_DECISIONS
+    ]
 
 
 def decide_lot(db: Session, lot: Lot, decision: str, reason: str, actor: User, *, ip: str | None = None) -> LotSummary:
@@ -517,10 +645,38 @@ def decide_lot(db: Session, lot: Lot, decision: str, reason: str, actor: User, *
         or any(not item.inspection or not item.inspection.final_verdict for item in summary.rolls)
     ):
         raise ReceivingError(409, "Record a Supervisor decision for every roll before accepting this challan.")
-    if summary.result.status == "PENDING_SAMPLE":
-        raise ReceivingError(
-            409, f"inspect the sample first: {summary.result.inspected} of {summary.result.required_sample} rolls"
-        )
+    if decision == "REJECT" and not can_reject(summary):
+        raise ReceivingError(409, "Insufficient inspection evidence to reject this delivery.")
+    if decision == "INSPECT_ALL":
+        raise ReceivingError(409, "All rolls already require inspection.")
+    if decision in ACCEPTANCE_DECISIONS and db.scalar(
+        select(RollCorrection.id).join(Roll).where(Roll.lot_id == lot.id, RollCorrection.approved.is_(None)).limit(1)
+    ):
+        raise ReceivingError(409, "Review pending corrections before acceptance.")
+    profile = db.get(RuleProfileRow, lot.rule_profile_id)
+    lot.decision_snapshot = {
+        "version": 1,
+        "rules_hash": profile.rules_hash if profile else None,
+        "signed_by": actor.display_name,
+        "items": [
+            {
+                "roll_id": str(item.roll.id),
+                "revision": item.roll.revision,
+                "inspection_id": str(item.inspection.id),
+                "sequence": item.inspection.last_seq,
+                "provider": item.inspection.provider_snapshot.get("info"),
+                "source_hashes": {
+                    key: value for key, value in item.inspection.source_descriptor.items() if key.endswith("_sha256")
+                },
+                "points": item.inspection.points_total,
+                "points_per_100": item.inspection.points_per_100,
+                "system_verdict": item.inspection.system_verdict,
+                "verdict": item.inspection.final_verdict,
+            }
+            for item in summary.rolls
+            if item.inspection
+        ],
+    }
     before = {"decision": lot.decision, "lot_verdict": lot.lot_verdict}
     lot.decision = decision
     lot.decision_reason = reason
@@ -541,6 +697,7 @@ def decide_lot(db: Session, lot: Lot, decision: str, reason: str, actor: User, *
             "lot_verdict": summary.result.status,
             "inspected": summary.result.inspected,
             "failed": summary.result.failed,
+            "evidence_sha256": hashlib.sha256(audit.canonical(lot.decision_snapshot).encode()).hexdigest(),
         },
         ip=ip,
     )

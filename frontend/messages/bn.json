@@ -221,9 +221,6 @@
     "open": "খুলুন",
     "errorGeneric": "সংরক্ষণ হয়নি: {detail}",
     "back": "← সব চালান",
-    "sampling": "নমুনা পরামর্শ",
-    "samplingText": "{total}টি রোলের মধ্যে অন্তত {count}টি পরীক্ষা করুন (নিয়ম অনুযায়ী {pct}%)।",
-    "millHistory": "মিলের ইতিহাস: এ পর্যন্ত {count}টি পরিদর্শন সম্পন্ন।",
     "printAll": "সব QR লেবেল প্রিন্ট করুন",
     "addRolls": "রোল যোগ করুন",
     "addRow": "সারি যোগ",
@@ -474,14 +471,13 @@
     "awaitingDecision": "সুপারভাইজারের সিদ্ধান্ত বাকি",
     "recordedDecision": "নথিভুক্ত সিদ্ধান্ত · {decision}",
     "systemRecommendation": "সিস্টেমের সুপারিশ · {recommendation}",
-    "summary": "{total}টি রোলের {inspected}টি পরিদর্শন হয়েছে (স্যাম্পলে লাগবে {required}টি) · {failed}টি ফেল ({pct}%)",
-    "rules": "রোল বাকি থাকতে {hold}%-এর বেশি ফেল হলে সব রোল পরিদর্শনের জন্য হোল্ড; সব রোল দেখার পর {reject}%-এর বেশি ফেল হলে বাতিল।",
     "status": {
       "PENDING_SAMPLE": "স্যাম্পল পরিদর্শন বাকি",
       "ACCEPT": "গ্রহণযোগ্য",
       "HOLD_INSPECT_ALL": "হোল্ড: সব রোল পরিদর্শন করুন",
       "ACCEPT_WITH_REJECTS": "গ্রহণ, ফেল রোলগুলো ফেরত",
-      "REJECT": "পুরো চালান বাতিল"
+      "REJECT": "পুরো চালান বাতিল",
+      "PENDING_ROLLS": "রোল পরীক্ষা বাকি"
     },
     "decisionTitle": "পুরো চালানের বিষয়ে সুপারভাইজারের সিদ্ধান্ত",
     "decisions": {
@@ -495,7 +491,6 @@
     "record": "সিদ্ধান্ত লিখুন",
     "decided": "{decision} — {by}, {date}",
     "decidedOn": "সিদ্ধান্তের সময় সিস্টেমের সুপারিশ ছিল “{verdict}”",
-    "waitSample": "স্যাম্পল পরিদর্শনের পর সিদ্ধান্ত লেখা যাবে।",
     "noDecision": "এখনো সিদ্ধান্ত হয়নি।",
     "decisionFinal": "চালানের এই সিদ্ধান্ত চূড়ান্ত; এটি আর পরিবর্তন করা যাবে না।",
     "rollVerdict": "রোলের রায়",

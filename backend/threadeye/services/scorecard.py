@@ -2,8 +2,8 @@
 
 Per mill: the share of inspected rolls that passed, the mean points per 100 sq yd, the rolls the supervisor
 accepted with a claim or rejected (the claims raised against the mill), the yardage shortage (declared length
-against the yards inspected), a monthly trend, the mix of confirmed defect classes and every delivery. Only
-each roll's latest finalized inspection counts.
+against the yards inspected), a monthly trend, the mix of confirmed defect classes and every delivery. Use the
+signed set for closed deliveries and the latest finalized inspection per current revision for open ones.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from threadeye.db.models import DefectRow, Inspection, Lot, Roll, Supplier
-from threadeye.services.receiving import claim_block_reason, roll_verdict
+from threadeye.services.receiving import claim_block_reason, historical_fields, roll_verdict
 
 CLAIM_DECISIONS = frozenset({"ACCEPT_WITH_CLAIM", "REJECT"})
 TREND_MONTHS = 6
@@ -108,8 +108,27 @@ def scorecards(db: Session) -> list[MillCard]:
     lots = {lot.id: lot for lot in db.scalars(select(Lot).where(Lot.status != "archived"))}
     rolls = {r.id: r for r in db.scalars(select(Roll))}
     latest: dict[uuid.UUID, Inspection] = {}
-    done = select(Inspection).where(Inspection.finalized_at.is_not(None)).order_by(Inspection.finalized_at)
+    # Use the signed roll set for closed deliveries, including when later inspections exist.
+    pinned = {
+        lot.id: {item["inspection_id"] for item in lot.decision_snapshot["items"]}
+        for lot in lots.values()
+        if lot.decision_snapshot
+    }
+    done = (
+        select(Inspection).where(Inspection.finalized_at.is_not(None)).order_by(Inspection.finalized_at, Inspection.id)
+    )
     for insp in db.scalars(done):
+        owner = lots.get(rolls[insp.roll_id].lot_id)
+        if not owner:
+            continue
+        if owner.id in pinned:
+            if str(insp.id) not in pinned[owner.id]:
+                continue
+        elif owner.decision in {"REJECT", "ACCEPT_WITH_REJECTS", "ACCEPT"} and owner.decision_at:
+            if insp.finalized_at and insp.finalized_at > owner.decision_at:
+                continue
+        elif insp.roll_revision != rolls[insp.roll_id].revision:
+            continue
         latest[insp.roll_id] = insp
     cards: dict[uuid.UUID, DeliveryCard] = {}
     for roll_id, insp in latest.items():
@@ -143,9 +162,10 @@ def scorecards(db: Session) -> list[MillCard]:
         if insp.final_verdict in CLAIM_DECISIONS:
             card.claims += 1
         if insp.yards_inspected is not None:
-            short = max(0.0, roll.declared_length_yd - float(insp.yards_inspected))
+            declared = float(historical_fields(db, roll, insp)["declared_length_yd"])
+            short = max(0.0, declared - float(insp.yards_inspected))
             card.shortage_yd = round(card.shortage_yd + short, 2)
-            mill.declared_yd += roll.declared_length_yd
+            mill.declared_yd += declared
             mill.short_yd += short
     if latest:
         for cls, roll_id in db.execute(

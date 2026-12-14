@@ -1,10 +1,12 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { errorDetail } from "@/lib/api/hooks";
 import { ghostBtn, useBi } from "@/components/screenKit";
 
-export function ClaimPackButton({lotId, disabled, testId = "claim-pack"}: {lotId: string; disabled?: boolean; testId?: string}) {
+export function ClaimPackButton({lotId, version, disabled, testId = "claim-pack"}: {lotId: string; version?: string; disabled?: boolean; testId?: string}) {
+  const client = useQueryClient();
   const bi = useBi();
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
@@ -13,7 +15,7 @@ export function ClaimPackButton({lotId, disabled, testId = "claim-pack"}: {lotId
     if (busy || disabled) return;
     setBusy(true); setReady(false); setError("");
     try {
-      const response = await fetch(`/api/v1/lots/${lotId}/claim-pack.zip`, {credentials: "same-origin"});
+      const response = await fetch(`/api/v1/lots/${lotId}/claim-pack.zip` + (version ? "?version=" + version : ""), {credentials: "same-origin"});
       if (!response.ok) {
         const details = await response.json().catch(() => null);
         throw new Error(errorDetail(details, response.status));
@@ -25,9 +27,10 @@ export function ClaimPackButton({lotId, disabled, testId = "claim-pack"}: {lotId
       const url = URL.createObjectURL(blob);
       try {
         const anchor = document.createElement("a");
-        anchor.href = url; anchor.download = `claim-pack-${lotId}.zip`;
+        anchor.href = url; anchor.download = `claim-pack-${lotId}${version ? "-v" + version : ""}.zip`;
         document.body.appendChild(anchor); anchor.click(); anchor.remove();
         setReady(true);
+        void client.invalidateQueries({ queryKey: ["lot-verdict", lotId] });
       } finally { setTimeout(() => URL.revokeObjectURL(url), 60000); }
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }

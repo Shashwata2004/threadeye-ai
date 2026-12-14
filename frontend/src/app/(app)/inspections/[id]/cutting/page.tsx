@@ -1,5 +1,7 @@
 "use client";
 
+import { RequestError } from "@/components/RequestError";
+
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -52,7 +54,8 @@ export default function CuttingPage() {
       subtitle={bi("Whole-width skip zones from confirmed defects, buyer margins and minimum usable pieces.",
         "নিশ্চিত ত্রুটি, বায়ারের মার্জিন ও ন্যূনতম টুকরোর দৈর্ঘ্য অনুযায়ী পুরো প্রস্থজুড়ে বাদ দেওয়ার অংশ।")}/>
     <Link href={`/inspections/${id}`} className={ghostBtn}>{bi("Back to inspection", "পরীক্ষায় ফিরুন")}</Link>
-    {(error || query.error) && <p role="alert" className="text-red-600">{error || query.error?.message}</p>}
+    {error && <p role="alert" className="text-red-600">{error}</p>}
+    {query.error && <RequestError error={query.error} retry={query.refetch} />}
     {query.isLoading && <p>{bi("Loading…", "লোড হচ্ছে…")}</p>}
     {data && <>
       {data.approval_block_reason && <p role="alert" className="rounded border border-amber-500 bg-amber-500/10 p-3">

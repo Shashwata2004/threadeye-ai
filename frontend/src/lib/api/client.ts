@@ -3,7 +3,12 @@ import type { components, paths } from "./schema";
 
 // Same-origin: Caddy (edge) or Next.js rewrites (dev/cloud) route /api to FastAPI. Types come from
 // docs/api/openapi.json via `pnpm gen:api`, so the contract is shared with the backend.
-export const api = createClient<paths>({ baseUrl: "", credentials: "same-origin" });
+export const api = createClient<paths>({
+  baseUrl: "", credentials: "same-origin",
+  fetch: (request) => request.method === "GET"
+    ? fetch(request, { signal: AbortSignal.any([request.signal, AbortSignal.timeout(20_000)]) })
+    : fetch(request),
+});
 
 export type Me = components["schemas"]["MeOut"];
 export type SystemStatus = components["schemas"]["SystemStatusOut"];

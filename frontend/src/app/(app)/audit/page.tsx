@@ -1,5 +1,7 @@
 "use client";
 
+import { RequestError } from "@/components/RequestError";
+
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
@@ -46,7 +48,7 @@ export default function AuditPage() {
   const format = useFormatter();
   const { data: me } = useMe();
   const live = hasPerm(me, "audit.read");
-  const { data: liveRows, isLoading, isError } = useAudit(live);
+  const { data: liveRows, isLoading, isError, error: loadError, refetch: retry } = useAudit(live);
   // Names for actor ids: the full user list is admin-only, everyone else at least sees their own name.
   const { data: users } = useQuery({
     queryKey: ["users"],
@@ -241,7 +243,7 @@ export default function AuditPage() {
       </Card>
 
       {isError ? (
-        <p role="alert" className="text-red-700">{bi("Could not load audit entries. Please try again.", "এন্ট্রি লোড করা যায়নি। আবার চেষ্টা করুন।")}</p>
+        <RequestError error={loadError} retry={retry} />
       ) : isLoading ? (
         <p className="text-slate-500">{tc("loading")}</p>
       ) : !filtered.length ? (
