@@ -1,6 +1,6 @@
 """Supplier (mill) scorecards (M5): how each mill's deliveries fared, from the finalized inspections.
 
-Per mill: the share of inspected rolls that passed, the mean points per 100 sq yd, the rolls the supervisor
+Per mill: pass rate, QC acceptance among signed rolls, mean points per 100 sq yd, the rolls the supervisor
 accepted with a claim or rejected (the claims raised against the mill), the yardage shortage (declared length
 against the yards inspected), a monthly trend, the mix of confirmed defect classes and every delivery. Use the
 signed set for closed deliveries and the latest finalized inspection per current revision for open ones.
@@ -12,6 +12,7 @@ import uuid
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -20,6 +21,7 @@ from threadeye.db.models import DefectRow, Inspection, Lot, Roll, Supplier
 from threadeye.services.receiving import claim_block_reason, historical_fields, roll_verdict
 
 CLAIM_DECISIONS = frozenset({"ACCEPT_WITH_CLAIM", "REJECT"})
+DHAKA = ZoneInfo("Asia/Dhaka")
 TREND_MONTHS = 6
 
 
@@ -58,14 +60,21 @@ class MillCard:
     mix: Counter[str] = field(default_factory=Counter)
     declared_yd: float = 0.0
     short_yd: float = 0.0
+    qc_accepted: int = 0
+    qc_decided: int = 0
 
     @property
     def rolls(self) -> int:
         return sum(d.passed + d.review + d.failed for d in self.deliveries)
 
     @property
-    def acceptance(self) -> float | None:
-        return round(sum(d.passed for d in self.deliveries) / self.rolls, 4) if self.rolls else None
+    def pass_rate(self) -> float | None:
+        inspected = self.rolls
+        return round(sum(d.passed for d in self.deliveries) / inspected, 4) if inspected else None
+
+    @property
+    def qc_acceptance_rate(self) -> float | None:
+        return round(self.qc_accepted / self.qc_decided, 4) if self.qc_decided else None
 
     @property
     def avg_points(self) -> float | None:
@@ -148,6 +157,11 @@ def scorecards(db: Session) -> list[MillCard]:
                 lot_decision=lot.decision,
             )
             mill.deliveries.append(card)
+        # A claim counts against mill quality even when QC accepts the roll for use.
+        if insp.final_verdict:
+            mill.qc_decided += 1
+            if insp.final_verdict in {"ACCEPT", "ACCEPT_WITH_CLAIM"}:
+                mill.qc_accepted += 1
         verdict = roll_verdict(insp)
         if verdict == "PASS":
             card.passed += 1
@@ -158,7 +172,8 @@ def scorecards(db: Session) -> list[MillCard]:
         if insp.points_per_100 is not None:
             card.points.append(float(insp.points_per_100))
             assert insp.finalized_at is not None
-            mill.by_month[insp.finalized_at.strftime("%Y-%m")].append(float(insp.points_per_100))
+            month = insp.finalized_at.astimezone(DHAKA).strftime("%Y-%m")
+            mill.by_month[month].append(float(insp.points_per_100))
         if insp.final_verdict in CLAIM_DECISIONS:
             card.claims += 1
         if insp.yards_inspected is not None:

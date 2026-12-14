@@ -299,6 +299,46 @@ test.describe("Receiving handoff", () => {
     ["en", ["Accept", "Accept with rejects", "Reject", "Inspect all rolls", "No decision yet"]],
     ["bn", ["গ্রহণ", "ফেল রোল বাদে গ্রহণ", "বাতিল", "সব রোল পরিদর্শন", "এখনো সিদ্ধান্ত হয়নি"]],
   ] as const) {
+    test(`a challan with a rejected roll disables plain acceptance in ${locale}`, async ({ page, context, baseURL }) => {
+      await context.addCookies([{ name: "NEXT_LOCALE", value: locale, url: baseURL! }]);
+      await mockReceiving(page, "qc_supervisor", true);
+      await page.route(`**/api/v1/lots/${LOT.id}/verdict`, route => route.fulfill({ json: {
+        status: "ACCEPT_WITH_REJECTS", inspected: 2, total_rolls: 2, required_sample: 2, failed: 1,
+        fail_pct: 50, can_reject: true, decision: null,
+        rules: { hold_if_fail_pct_over: 20, reject_if_fail_pct_over: 50 },
+        rolls: [
+          { roll_id: "roll-1", inspection_id: "inspection-1", system_verdict: "FAIL", final_verdict: "REJECT" },
+          { roll_id: "roll-2", inspection_id: "inspection-2", system_verdict: "PASS", final_verdict: "ACCEPT" },
+        ],
+      } }));
+      await page.goto(`/lots/${LOT.id}`);
+      const choices = page.getByTestId("lot-decision-choice");
+      await expect(choices.locator('option[value="ACCEPT"]')).toBeDisabled();
+      await expect(choices.locator('option[value="ACCEPT_WITH_REJECTS"]')).toBeEnabled();
+      await expect(choices.locator('option[value="REJECT"]')).toBeEnabled();
+      await expect(page.getByTestId("lot-full-acceptance-reason")).toBeVisible();
+      await choices.selectOption("ACCEPT_WITH_REJECTS");
+      await page.getByTestId("lot-decision-reason").fill("Return rejected roll");
+      await expect(page.getByRole("button", { name: locale === "bn" ? "সিদ্ধান্ত লিখুন" : "Record decision" })).toBeEnabled();
+    });
+
+    test(`the deliveries table shows the saved challan decision in ${locale}`, async ({ page, context, baseURL }) => {
+      await context.addCookies([{ name: "NEXT_LOCALE", value: locale, url: baseURL! }]);
+      await mockReceiving(page, "store_incharge");
+      const decisions = ["ACCEPT", "ACCEPT_WITH_REJECTS", "REJECT", "INSPECT_ALL", null] as const;
+      await page.route(/\/api\/v1\/lots\?/, route => route.fulfill({ json: decisions.map((decision, index) => ({
+        ...LOT, id: `lot-${index}`, challan_no: `CH-${index}`, decision,
+        lot_verdict: "ACCEPT", rolls_registered: 2, rolls_inspected: 2, rolls_decided: 2,
+      })) }));
+      await page.goto("/lots");
+      await expect(page.getByRole("columnheader", { name: locale === "en" ? "Challan decision" : "চালানের সিদ্ধান্ত" })).toBeVisible();
+      for (const [index, label] of labels.entries()) {
+        const row = page.getByRole("row").filter({ has: page.getByRole("link", { name: `CH-${index}`, exact: true }) });
+        await expect(row.getByRole("cell", { name: label, exact: true })).toBeVisible();
+        await expect(row.getByRole("cell", { name: locale === "en" ? "Registered" : "নিবন্ধিত", exact: true })).toBeVisible();
+      }
+    });
+
     test(`the Inspect challan dropdown shows recorded decisions in ${locale}`, async ({ page, context, baseURL }) => {
       const renderingErrors: string[] = [];
       page.on("console", message => {

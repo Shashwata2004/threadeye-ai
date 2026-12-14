@@ -413,7 +413,7 @@ export interface paths {
         };
         /**
          * Cutting Queue
-         * @description Discover approved instructions; drafts and invalidated approvals are not work orders.
+         * @description List current instructions and previously completed work.
          */
         get: operations["cutting_queue_api_v1_cutting_get"];
         put?: never;
@@ -503,6 +503,23 @@ export interface paths {
         put?: never;
         /** Acknowledge Cutting */
         post: operations["acknowledge_cutting_api_v1_inspections__inspection_id__cutting_acknowledge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inspections/{inspection_id}/cutting/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Complete Cutting */
+        post: operations["complete_cutting_api_v1_inspections__inspection_id__cutting_complete_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -839,8 +856,8 @@ export interface paths {
         };
         /**
          * Supplier Scorecards
-         * @description Every mill's record from its finalized inspections (each roll's latest): acceptance, points, claims,
-         *     yardage shortage, a six-month trend, the defect mix and the deliveries.
+         * @description Report scorecard pass rate and signed QC acceptance for each mill, with points, claims,
+         *     shortage, monthly trends, defect mix and delivery history.
          */
         get: operations["supplier_scorecards_api_v1_suppliers_scorecard_get"];
         put?: never;
@@ -1917,8 +1934,16 @@ export interface components {
             challan: string;
             /** Roll Code */
             roll_code: string;
+            /**
+             * Event
+             * @default cutting.acknowledge
+             * @enum {string}
+             */
+            event: "cutting.acknowledge" | "cutting.complete";
             /** Acknowledged By */
-            acknowledged_by: string | null;
+            acknowledged_by?: string | null;
+            /** Completed By */
+            completed_by?: string | null;
             /**
              * At
              * Format: date-time
@@ -2440,7 +2465,7 @@ export interface components {
              * @default not_issued
              * @enum {string}
              */
-            cutting_status: "not_ready" | "not_issued" | "draft" | "approved" | "acknowledged";
+            cutting_status: "not_ready" | "not_issued" | "draft" | "approved" | "acknowledged" | "completed";
         };
         /** InspectionSnapshot */
         InspectionSnapshot: {
@@ -2932,8 +2957,32 @@ export interface components {
             country: string | null;
             /** Rolls Inspected */
             rolls_inspected: number;
-            /** Acceptance */
+            /**
+             * Pass Rate
+             * @description Scorecard passes divided by inspected rolls. Claims count as failures.
+             */
+            pass_rate: number | null;
+            /**
+             * Acceptance
+             * @deprecated
+             * @description Legacy alias for pass_rate.
+             */
             acceptance: number | null;
+            /**
+             * Qc Accepted
+             * @description Rolls signed ACCEPT or ACCEPT_WITH_CLAIM by a supervisor.
+             */
+            qc_accepted: number;
+            /**
+             * Qc Decided
+             * @description Rolls with a supervisor decision, including rejections.
+             */
+            qc_decided: number;
+            /**
+             * Qc Acceptance Rate
+             * @description qc_accepted divided by qc_decided, or null if none decided.
+             */
+            qc_acceptance_rate: number | null;
             /** Avg Points Per 100 */
             avg_points_per_100: number | null;
             /** Claims */
@@ -5109,6 +5158,39 @@ export interface operations {
         };
     };
     acknowledge_cutting_api_v1_inspections__inspection_id__cutting_acknowledge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                inspection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    complete_cutting_api_v1_inspections__inspection_id__cutting_complete_post: {
         parameters: {
             query?: never;
             header?: never;

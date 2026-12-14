@@ -137,13 +137,40 @@ deploy_web() {
   [ -n "$api_url" ] || { echo "deploy the API first (./scripts/deploy_vercel.sh api)" >&2; exit 1; }
   set_env "$ROOT/frontend" API_ORIGIN "$api_url"
   set_env "$ROOT/frontend" NEXT_TELEMETRY_DISABLED 1
-  (cd "$ROOT/frontend" && vercel deploy --prod --yes)
+  if [ "${STAGED:-0}" = 1 ]; then
+    (cd "$ROOT/frontend" && vercel deploy --prod --skip-domain --yes)
+  else
+    (cd "$ROOT/frontend" && vercel deploy --prod --yes)
+  fi
+}
+
+verify_api_release() {
+  local origin="$1" revision
+  revision="$(cat "$ROOT/build/vercel-api/build_revision.txt")"
+  curl --fail --silent --show-error --retry 3 --max-time 45 "$origin/health" |
+    python3 -c '
+import json, sys
+
+health = json.load(sys.stdin)
+if health.get("db") != "ok" or not health.get("version", "").endswith("+" + sys.argv[1]):
+    sys.exit(f"{sys.argv[2]} is not serving the expected healthy API build {sys.argv[1]}")
+print(f"{sys.argv[2]} is serving {sys.argv[1]}")
+' "$revision" "$origin"
 }
 
 case "$WHAT" in
   api) deploy_api ;;
   web) deploy_web ;;
-  all) deploy_api && deploy_web ;;
+  all)
+    if [ "${STAGED:-0}" = 1 ]; then
+      echo "Stage the API and web separately. Set API_URL to the staged API when staging the web." >&2
+      exit 2
+    fi
+    deploy_api
+    verify_api_release "$(prod_url "$ROOT/build/vercel-api" "$API_PROJECT")"
+    deploy_web
+    verify_api_release "${WEB_URL:-$(prod_url "$ROOT/frontend" "$WEB_PROJECT")}"
+    ;;
   build) build_api ;;
   *) echo "usage: $0 [api|web|all|build]" >&2; exit 2 ;;
 esac

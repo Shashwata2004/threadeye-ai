@@ -5,7 +5,7 @@ from __future__ import annotations
 import tempfile
 import uuid
 from collections.abc import Iterable, Sequence
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 from urllib.parse import quote
@@ -463,19 +463,24 @@ def _verdict_out(db: Session, lot: Lot, summary: svc.LotSummary) -> LotVerdictOu
     dependencies=[Depends(require(Perm.SUPPLIERS_SCORECARD))],
 )
 def supplier_scorecards(db: Session = Depends(get_db)) -> list[MillScorecard]:
-    """Every mill's record from its finalized inspections (each roll's latest): acceptance, points, claims,
-    yardage shortage, a six-month trend, the defect mix and the deliveries."""
-    months = sc.months_back(datetime.now(UTC).date())
+    """Report scorecard pass rate and signed QC acceptance for each mill, with points, claims,
+    shortage, monthly trends, defect mix and delivery history."""
+    months = sc.months_back(datetime.now(sc.DHAKA).date())
     out = []
     for m in sc.scorecards(db):
         total = sum(m.mix.values())
+        pass_rate = m.pass_rate
         out.append(
             MillScorecard(
                 id=m.id,
                 name=m.name,
                 country=m.country,
                 rolls_inspected=m.rolls,
-                acceptance=m.acceptance,
+                pass_rate=pass_rate,
+                acceptance=pass_rate,
+                qc_accepted=m.qc_accepted,
+                qc_decided=m.qc_decided,
+                qc_acceptance_rate=m.qc_acceptance_rate,
                 avg_points_per_100=m.avg_points,
                 claims=m.claims,
                 shortage=m.shortage,

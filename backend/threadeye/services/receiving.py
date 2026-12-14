@@ -627,6 +627,25 @@ def claim_items(db: Session, lot: Lot) -> list[LotRoll]:
     ]
 
 
+def roll_rejected_at_lot_signoff(db: Session, lot: Lot, roll_id: uuid.UUID) -> bool:
+    """Check the return decision recorded for one roll in a partially accepted lot."""
+    if lot.decision_snapshot is not None:
+        roll_key = str(roll_id)
+        return any(
+            item["roll_id"] == roll_key and item["verdict"] == "REJECT" for item in lot.decision_snapshot["items"]
+        )
+    if lot.decision_at is None:
+        return False
+    # Use the same cutoff as the claim for deliveries signed before snapshots were stored.
+    signed_verdict = db.scalar(
+        select(Inspection.final_verdict)
+        .where(Inspection.roll_id == roll_id, Inspection.finalized_at <= lot.decision_at)
+        .order_by(Inspection.finalized_at.desc(), Inspection.id.desc())
+        .limit(1)
+    )
+    return signed_verdict == "REJECT"
+
+
 def decide_lot(db: Session, lot: Lot, decision: str, reason: str, actor: User, *, ip: str | None = None) -> LotSummary:
     """Record a delivery decision together with the computed verdict at the time."""
     if decision not in LOT_DECISIONS:
@@ -645,6 +664,10 @@ def decide_lot(db: Session, lot: Lot, decision: str, reason: str, actor: User, *
         or any(not item.inspection or not item.inspection.final_verdict for item in summary.rolls)
     ):
         raise ReceivingError(409, "Record a Supervisor decision for every roll before accepting this challan.")
+    if decision == "ACCEPT" and summary.result.failed > 0:
+        raise ReceivingError(
+            409, "This challan has rejected rolls or rolls accepted with a claim. Choose Accept with rejects or Reject."
+        )
     if decision == "REJECT" and not can_reject(summary):
         raise ReceivingError(409, "Insufficient inspection evidence to reject this delivery.")
     if decision == "INSPECT_ALL":

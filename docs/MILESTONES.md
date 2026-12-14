@@ -5,16 +5,33 @@ repository publication and release publishing. This record describes local imple
 not claim that the preliminary submission, factory pilot, public deployment or Congress presentation
 has been performed.
 
+For current startup instructions, see the [README](../README.md). Test counts and deployment
+observations in the original milestone record refer to the recorded runs.
+
+## Subsequent workflow changes
+
+- Register multiple roll recordings on a laptop, share uploads through Supabase, and inspect each
+  roll independently with the trained model. A delivery acceptance requires a supervisor decision
+  for every declared roll and resolution of pending corrections.
+- Preserve roll revisions, signed delivery evidence and versioned claim archives. Prior reviews
+  are scoped to matching roll revisions, recordings and geometry.
+- Record cutting approval, acknowledgement and work completion separately. Keep completed work
+  available in the cutting queue.
+- Distinguish mill pass rate from signed QC acceptance. See [KPI definitions](KPIS.md).
+- Docker migrates at API startup. For a Supabase installation, apply pending migrations with
+  `make cloud-migrate` before restarting the updated demo. Migration `0011_roll_integrity`
+  preserves roll and claim history. Migration `0012_cutting_completion` adds the completion
+  actor and time to cutting plans.
+
 ## M3 — source and preliminary preparation
 
 - Preliminary eight-section draft: `docs/submission/preliminary.md`.
 - Private judge-access instructions: `docs/submission/judge-access-note.md`.
 - Current provenance/tooling/prompt records updated; unresolved source licences remain explicit.
 - Clean-source verification script: `scripts/verify_source_checkout.py --browser`. It copies tracked
-  and unignored working files, excluding local environments/dependencies/credentials, injects only
-  the generated synthetic CI roll, and builds/tests a separate offline Docker project/database.
-  Because the implementation is uncommitted, this is a working-source snapshot test, not a claim
-  about the unchanged remote HEAD. Inspect its result in `build/fresh-source-check.json`.
+  and unignored working files, excluding local environments/dependencies/credentials, includes
+  the generated synthetic CI roll as an extra fixture, and builds a separate offline Docker
+  project and database. Inspect the working snapshot result in `build/fresh-source-check.json`.
 - Repository publication, release tags and release publication: excluded by owner.
 
 ## M4 — trustworthy operations
@@ -47,8 +64,9 @@ has been performed.
 
 ## M6 — measurement, configuration and access
 
-- Real dashboard KPIs from finalized inspections, own-inspector scope, Dhaka day boundaries, coverage,
-  defect mix, machine/mill counts, active inspections and explicit simulated-source counts.
+- Dashboard totals use finalized inspections across dashboard roles, with Dhaka dates, all-time,
+  mill and challan filters. Inspectors see only their own active inspections. Coverage, defect mix,
+  machine and mill counts and simulated-source counts use the selected finalized records.
 - Multi-roll benchmark runs, selected provider/seed, held-out-test manifest guard, model/input hashes,
   per-class recall, false-alarm categories, pipeline funnel and side-by-side run comparison.
 - Real provider selection for new inspections, persisted separately for edge and serverless. Existing
@@ -60,7 +78,8 @@ has been performed.
   Unmarked real deliveries are excluded. Nightly edge scheduling starts the next Dhaka day after 03:00.
 - About/provenance page; KPI definitions in `docs/KPIS.md`; keepalive and manual deploy-smoke workflows.
 - Docker backend includes ONNX/vision runtime and ffmpeg. Local-model browser conformance test is opt-in
-  (`E2E_REAL_MODEL=1`) because model/video assets are not redistributed in a clean checkout.
+  (`E2E_REAL_MODEL=1`). The stable model and five demo videos are tracked in Git. Verify the assets
+  with `make assets-check`. The model test changes the default provider on the test stack.
 
 ## M9 — team presentation preparation
 
@@ -69,7 +88,7 @@ has been performed.
   `backend/.venv/bin/python scripts/build_onepager.py`.
 - Rehearsing with people, physical setup and presenting at Congress remain team actions.
 
-## Validation and running
+## Original validation record (3 November 2026)
 
 Run `make lint`, `make test`, frontend Playwright against a local/offline stack, and
 `backend/.venv/bin/python scripts/verify_source_checkout.py --browser`. The real-model browser test
@@ -84,8 +103,8 @@ M7 model improvement/target-laptop polish and M8 final submission/video producti
 Factory savings, industry-default sign-off, team roster and source-licence confirmations require real
 observations or owner/domain input; the software does not manufacture these facts.
 
-Final verification summary: `make lint` and `make test` passed (280 backend tests, frontend checks,
+At the original verification, `make lint` and `make test` passed (280 backend tests, frontend checks,
 330 translation keys). Clean-source Docker/offline + five browser flows passed in 69.88 s with cached
 build dependencies. Mode-banner cases and real-model browser conformance also passed in dedicated
-runs. Supabase schema 0008_operations is applied; the updated local app and worker are running.
+runs. The recorded Supabase schema was `0008_operations` and the local app and worker ran during that check.
 The local launcher now cleans up its process groups, including the Next.js child processes.

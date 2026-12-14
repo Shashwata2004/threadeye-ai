@@ -413,6 +413,8 @@ def list_inspections(
                 if i.finalized_at is None
                 else "not_issued"
                 if plan is None
+                else "completed"
+                if plan.completed_at
                 else "acknowledged"
                 if plan.acknowledged_at
                 else "approved"

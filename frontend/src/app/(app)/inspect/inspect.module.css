@@ -123,10 +123,12 @@
 .capsule[data-tone="positive"] { --capsule-color: #086149; }
 .capsule[data-tone="caution"] { --capsule-color: #775016; }
 .capsule[data-tone="negative"] { --capsule-color: #942f36; }
+.capsule[data-tone="completed"] { --capsule-color: #5d329b; }
 
 :global([data-theme="dark"]) .capsule[data-tone="positive"] { --capsule-color: #a4e7cd; }
 :global([data-theme="dark"]) .capsule[data-tone="caution"] { --capsule-color: #f5d398; }
 :global([data-theme="dark"]) .capsule[data-tone="negative"] { --capsule-color: #fac2bf; }
+:global([data-theme="dark"]) .capsule[data-tone="completed"] { --capsule-color: #dec3ff; }
 
 @container (width >= 31rem) {
   .form { grid-template-columns: repeat(2, minmax(0, 1fr)); }

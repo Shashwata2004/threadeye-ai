@@ -30,7 +30,7 @@ function escapeSelectText(value: string) {
 }
 
 const verdictTones = { ACCEPT: "positive", ACCEPT_WITH_CLAIM: "caution", REJECT: "negative" } as const;
-const cuttingTones = { draft: "caution", approved: "positive", acknowledged: "positive",
+const cuttingTones = { draft: "caution", approved: "positive", acknowledged: "positive", completed: "positive",
   not_ready: "neutral", not_issued: "neutral" } as const;
 const receiptTones = { ...cuttingTones, draft: "neutral", approved: "caution" } as const;
 
@@ -53,6 +53,8 @@ function InspectionList({ items, title, canRun, abortingId, disabled, onAbort, p
         <ul className={styles.rows}>
           {items.map((i) => {
             const live = ["created", "running", "paused", "interrupted"].includes(i.status);
+            const cuttingDone = i.cutting_status === "completed";
+            const receiptAcknowledged = cuttingDone || i.cutting_status === "acknowledged";
             return (
               <li key={i.id} className={styles.row}>
                 <div className={styles.details}>
@@ -69,17 +71,20 @@ function InspectionList({ items, title, canRun, abortingId, disabled, onAbort, p
                     </span>
                     <span className={styles.capsule}
                       data-tone={cuttingTones[i.cutting_status]}>
-                      {bi("Cutting instructions: ", "কাটিং নির্দেশনা: ")}{i.cutting_status === "approved" || i.cutting_status === "acknowledged" ?
+                      {bi("Cutting instructions: ", "কাটিং নির্দেশনা: ")}{i.cutting_status === "approved" || receiptAcknowledged ?
                         bi("Approved", "অনুমোদিত") : i.cutting_status === "not_ready" ? bi("Inspection not finalized", "পরিদর্শন চূড়ান্ত হয়নি") :
                         i.cutting_status === "draft" ? bi("Draft, awaiting approval", "খসড়া, অনুমোদন হয়নি") :
                         bi("Not issued", "দেওয়া হয়নি")}
                     </span>
                     <span className={styles.capsule}
                       data-tone={receiptTones[i.cutting_status]}>
-                      {bi("Cutting master receipt: ", "কাটিং মাস্টারের গ্রহণ: ")}{i.cutting_status === "acknowledged" ?
+                      {bi("Cutting master receipt: ", "কাটিং মাস্টারের গ্রহণ: ")}{receiptAcknowledged ?
                         bi("Acknowledged", "নিশ্চিত করেছেন") : i.cutting_status === "approved" ? bi("Awaiting receipt", "অপেক্ষমাণ") :
                         bi("Instructions not yet approved", "নির্দেশনা এখনও অনুমোদিত নয়")}
                     </span>
+                    {cuttingDone && <span className={styles.capsule} data-tone="completed">
+                      {bi("Cutting work done", "কাটিং কাজ শেষ")}
+                    </span>}
                   </div>}
                 </div>
                 <div className="flex flex-wrap items-center gap-3">

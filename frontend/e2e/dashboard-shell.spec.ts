@@ -144,16 +144,25 @@ test("the signed-out login Home link works with the keyboard", async ({ page, ba
   expect(errors).toEqual([]);
 });
 
-test("recent status capsules preserve the separate QC, cutting and receipt labels", async ({ page }) => {
+test("recent status capsules show cutting completion separately in both themes", async ({ page, context, baseURL }) => {
   const errors = collectErrors(page);
-  await signIn(page, "supervisor");
+  await context.addCookies([
+    {name: "te_session", value: "ui-test", url: baseURL!},
+    {name: "NEXT_LOCALE", value: "en", url: baseURL!},
+  ]);
+  await page.route("**/api/v1/auth/me", route => route.fulfill({json: {
+    id: "supervisor", username: "supervisor", role: "qc_supervisor", display_name: "Test Supervisor",
+    locale: "en", digit_style: "latin", permissions: ["inspections.read", "inspections.run"],
+  }}));
+  await page.route("**/health", route => route.fulfill({json: {status: "ok", db: "ok", simulated_mode: false}}));
   await page.route(/\/api\/v1\/inspections\?/, route => {
-    if (new URL(route.request().url()).searchParams.get("limit") !== "10") return route.continue();
+    if (new URL(route.request().url()).searchParams.get("limit") !== "10") return route.fulfill({json: []});
     return route.fulfill({ json: [
       { id: "approved", roll_code: "TE-H10-001", status: "completed", final_verdict: "ACCEPT", cutting_status: "approved" },
       { id: "acknowledged", roll_code: "TE-H10-002", status: "completed", final_verdict: "ACCEPT_WITH_CLAIM", cutting_status: "acknowledged" },
       { id: "pending", roll_code: "TE-H10-003", status: "completed", final_verdict: null, cutting_status: "not_issued" },
       { id: "aborted", roll_code: "TE-H10-004", status: "aborted", final_verdict: null, cutting_status: "not_issued" },
+      { id: "done", roll_code: "TE-H10-005", status: "completed", final_verdict: "ACCEPT", cutting_status: "completed" },
     ] });
   });
   await page.goto("/inspect");
@@ -164,6 +173,12 @@ test("recent status capsules preserve the separate QC, cutting and receipt label
   await expect(cutting).toHaveCSS("color", "rgb(8, 97, 73)");
   await expect(approved.getByText("Cutting master receipt: Awaiting receipt")).toHaveAttribute("data-tone", "caution");
   await expect(recent.getByTestId("inspection-progress-acknowledged")).toContainText("Acknowledged");
+  await expect(recent.getByTestId("inspection-progress-acknowledged").getByText("Cutting work done")).toHaveCount(0);
+  const done = recent.getByTestId("inspection-progress-done");
+  await expect(done.getByText("Cutting instructions: Approved")).toBeVisible();
+  await expect(done.getByText("Cutting master receipt: Acknowledged")).toBeVisible();
+  const completion = done.getByText("Cutting work done", {exact: true});
+  await expect(completion).toHaveCSS("color", "rgb(93, 50, 155)");
   await expect(recent.getByTestId("inspection-progress-pending")).toContainText("Instructions not yet approved");
   await expect(recent.getByText("TE-H10-004")).toBeVisible();
   await expect(recent.getByTestId("inspection-progress-aborted")).toHaveCount(0);
@@ -171,6 +186,7 @@ test("recent status capsules preserve the separate QC, cutting and receipt label
     .toHaveAttribute("href", "/inspections/approved");
   await page.getByRole("button", { name: "Dark mode" }).click();
   await expect(cutting).toHaveCSS("color", "rgb(164, 231, 205)");
+  await expect(completion).toHaveCSS("color", "rgb(222, 195, 255)");
   expect(errors).toEqual([]);
 });
 

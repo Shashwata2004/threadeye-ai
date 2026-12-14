@@ -51,7 +51,9 @@ class CuttingNotificationOut(ApiModel):
     inspection_id: uuid.UUID
     challan: str
     roll_code: str
-    acknowledged_by: str | None
+    event: Literal["cutting.acknowledge", "cutting.complete"] = "cutting.acknowledge"
+    acknowledged_by: str | None = None
+    completed_by: str | None = None
     at: datetime
 
 

@@ -86,9 +86,15 @@ function LotVerdictCard({ lotId, verdict: v, canDecide, canClaim, hasCorrection 
   const canRecord = canDecide && (!d || inspectionRequested);
   const canReject = v.can_reject ?? v.inspected === v.total_rolls;
   const allDecided = !hasCorrection && v.rolls.length >= v.total_rolls && v.rolls.every((roll) => !!roll.final_verdict);
+  const allowedDecisions = {
+    ACCEPT: allDecided && v.failed === 0,
+    ACCEPT_WITH_REJECTS: allDecided,
+    REJECT: canReject,
+  };
+  const canSave = canRecord && !busy && !!decision && allowedDecisions[decision] && reason.trim().length >= 3;
 
   async function record() {
-    if (busy || !canRecord || !decision || (isAcceptance(decision) ? !allDecided : !canReject)) return;
+    if (!canSave || !decision) return;
     setBusy(true);
     setError(null);
     try {
@@ -163,6 +169,11 @@ function LotVerdictCard({ lotId, verdict: v, canDecide, canClaim, hasCorrection 
           <p className="text-sm text-(--te-ink-soft)">{t("noDecision")}</p>
         )}
         {canRecord && !allDecided && <p className="text-sm text-(--te-ink-soft)">{hasCorrection ? bi("Review the pending correction before acceptance.", "গ্রহণের আগে সংশোধনের অনুরোধ যাচাই করুন।") : t("waitRollDecisions")}</p>}
+        {canRecord && allDecided && v.failed > 0 && (
+          <p className="text-sm text-(--te-ink-soft)" id="lot-full-acceptance-reason" data-testid="lot-full-acceptance-reason">
+            {t("fullAcceptanceBlocked")}
+          </p>
+        )}
         {d && isAcceptance(d.decision) && !allDecided && (
           <p className="text-sm text-(--te-ink-soft)">{t("acceptedWithPendingRolls")}</p>
         )}
@@ -173,11 +184,12 @@ function LotVerdictCard({ lotId, verdict: v, canDecide, canClaim, hasCorrection 
               onChange={(e) => setDecision(e.target.value as typeof decision)}
               className={inputClass}
               aria-label={t("decisionTitle")}
+              aria-describedby={allDecided && v.failed > 0 ? "lot-full-acceptance-reason" : undefined}
               data-testid="lot-decision-choice"
             >
               <option value="">—</option>
               {LOT_DECISIONS.map((x) => (
-                <option key={x} value={x} disabled={isAcceptance(x) ? !allDecided : !canReject}>
+                <option key={x} value={x} disabled={!allowedDecisions[x]}>
                   {t(`decisions.${x}`)}
                 </option>
               ))}
@@ -191,7 +203,7 @@ function LotVerdictCard({ lotId, verdict: v, canDecide, canClaim, hasCorrection 
               data-testid="lot-decision-reason"
               maxLength={1000}
             />
-            <Button onClick={() => void record()} disabled={busy || !decision || reason.trim().length < 3 || (isAcceptance(decision) ? !allDecided : !canReject)}>
+            <Button onClick={() => void record()} disabled={!canSave}>
               {t("record")}
             </Button>
           </div>

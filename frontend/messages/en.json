@@ -139,7 +139,7 @@
     "comingIn": "This screen is built in {milestone}.",
     "lots": "Register a delivery (challan), add rolls, print QR labels, and see the lot verdict.",
     "inspect": "Scan a roll, watch the live inspection with defect boxes, confirm or reject each defect, and get the 4-point verdict.",
-    "suppliers": "Quality history per mill: fail rate, points per 100 sq yd, defect mix, shortages, claims.",
+    "suppliers": "Compare mill pass rates, QC acceptance, defect points, shortages and claims.",
     "admin": "Users, machines, buyer rule profiles, detector settings."
   },
   "audit": {
@@ -465,6 +465,7 @@
   "lotVerdict": {
     "finalDecisionHint": "The QC Supervisor or Admin records one final decision for the entire challan.",
     "waitRollDecisions": "Record a Supervisor decision for every roll before accepting this challan.",
+    "fullAcceptanceBlocked": "This challan has rejected rolls or rolls accepted with a claim. Choose Accept with rejects or Reject.",
     "acceptedWithPendingRolls": "Some rolls in this accepted challan still need a supervisor decision.",
     "saveFailed": "Could not save the decision. Try again.",
     "title": "Lot verdict",

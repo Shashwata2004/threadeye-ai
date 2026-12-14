@@ -275,8 +275,13 @@ class MillScorecard(ApiModel):
     name: str
     country: str | None
     rolls_inspected: int
-    acceptance: float | None
-    """Share (0-1) of inspected rolls that passed."""
+    pass_rate: float | None = Field(
+        description="Scorecard passes divided by inspected rolls. Claims count as failures."
+    )
+    acceptance: float | None = Field(deprecated=True, description="Legacy alias for pass_rate.")
+    qc_accepted: int = Field(description="Rolls signed ACCEPT or ACCEPT_WITH_CLAIM by a supervisor.")
+    qc_decided: int = Field(description="Rolls with a supervisor decision, including rejections.")
+    qc_acceptance_rate: float | None = Field(description="qc_accepted divided by qc_decided, or null if none decided.")
     avg_points_per_100: float | None
     claims: int
     """Rolls the supervisor accepted with a claim or rejected."""

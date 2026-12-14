@@ -57,7 +57,7 @@ from threadeye.db.models import (
 from threadeye.db.session import get_db
 from threadeye.reports.pdf import ThreadEyePDF
 from threadeye.security.rbac import Perm, Role, has_perm
-from threadeye.services import datasets, demo_archive, live, operations, roll_image, storage
+from threadeye.services import datasets, demo_archive, live, operations, receiving, roll_image, storage
 from threadeye.services.provider_config import provider_key
 from threadeye.settings import get_settings
 
@@ -383,14 +383,16 @@ def cutting_notifications(
     _: User = Depends(require(Perm.CUTTING_APPROVE)), db: Session = Depends(get_db)
 ) -> list[CuttingNotificationOut]:
     rows = db.execute(
-        select(AuditLog.id, Inspection.id, Lot.challan_no, Roll.roll_code, User.display_name, AuditLog.at)
+        select(
+            AuditLog.id, Inspection.id, Lot.challan_no, Roll.roll_code, User.display_name, AuditLog.action, AuditLog.at
+        )
         .select_from(AuditLog)
         .join(Inspection, cast(Inspection.id, String) == AuditLog.entity_id)
         .join(Roll, Roll.id == Inspection.roll_id)
         .join(Lot, Lot.id == Roll.lot_id)
         .outerjoin(User, User.id == AuditLog.actor_user_id)
         .where(
-            AuditLog.action == "cutting.acknowledge",
+            AuditLog.action.in_(("cutting.acknowledge", "cutting.complete")),
             AuditLog.entity_type == "inspection",
             Lot.status != "archived",
         )
@@ -399,9 +401,16 @@ def cutting_notifications(
     )
     return [
         CuttingNotificationOut(
-            id=entry, inspection_id=inspection, challan=challan, roll_code=roll, acknowledged_by=by, at=at
+            id=entry,
+            inspection_id=inspection,
+            challan=challan,
+            roll_code=roll,
+            event="cutting.complete" if action == "cutting.complete" else "cutting.acknowledge",
+            acknowledged_by=by if action == "cutting.acknowledge" else None,
+            completed_by=by if action == "cutting.complete" else None,
+            at=at,
         )
-        for entry, inspection, challan, roll, by, at in rows
+        for entry, inspection, challan, roll, by, action, at in rows
     ]
 
 
@@ -641,19 +650,22 @@ def preview(body: PreviewIn, _: User = Depends(require(Perm.PROFILES_READ))) -> 
 
 
 def cutting_block_reason(db: Session, inspection: Inspection, *, lock_lot: bool = False) -> str | None:
-    lot_query = select(Lot.decision).join(Roll, Roll.lot_id == Lot.id).where(Roll.id == inspection.roll_id)
+    lot_query = select(Lot, Roll.revision).join(Roll, Roll.lot_id == Lot.id).where(Roll.id == inspection.roll_id)
     # Serialize cutting writes with updates to the whole-delivery decision.
     if lock_lot:
         lot_query = lot_query.with_for_update(of=Lot, key_share=True)
-    if db.scalar(lot_query) == "REJECT":
+    lot, roll_revision = db.execute(lot_query.execution_options(populate_existing=True)).one()
+    if lot.decision == "REJECT":
         return "lot_rejected"
+    if lot.decision == "ACCEPT_WITH_REJECTS" and receiving.roll_rejected_at_lot_signoff(db, lot, inspection.roll_id):
+        return "lot_roll_rejected"
     latest = db.scalar(
         select(Inspection)
         .where(Inspection.roll_id == inspection.roll_id, Inspection.finalized_at.is_not(None))
         .order_by(Inspection.finalized_at.desc(), Inspection.id.desc())
         .limit(1)
     )
-    if db.scalar(select(Roll.revision).where(Roll.id == inspection.roll_id)) != inspection.roll_revision:
+    if roll_revision != inspection.roll_revision:
         return "superseded"
     if latest is not None and latest.final_verdict == "REJECT":
         return "rejected"
@@ -769,42 +781,52 @@ def cutting_out(db: Session, inspection_id: uuid.UUID) -> dict[str, Any]:
                 .order_by(DefectRow.defect_no)
             )
         ],
-        "status": "acknowledged"
+        "status": "completed"
+        if valid and saved and saved.completed_at
+        else "acknowledged"
         if valid and saved and saved.acknowledged_at
         else "approved"
         if valid and saved and saved.approved_at
         else "draft",
         "approved_at": saved.approved_at.isoformat() if valid and saved and saved.approved_at else None,
         "acknowledged_at": saved.acknowledged_at.isoformat() if valid and saved and saved.acknowledged_at else None,
+        "completed_at": saved.completed_at.isoformat() if valid and saved and saved.completed_at else None,
     }
 
 
 @router.get("/cutting")
 def cutting_queue(_: User = Depends(require(Perm.CUTTING_READ)), db: Session = Depends(get_db)) -> list[dict[str, Any]]:
-    """Discover approved instructions; drafts and invalidated approvals are not work orders."""
+    """List current instructions and previously completed work."""
     rows = db.execute(
         select(CuttingPlan, Roll.roll_code, Lot.challan_no)
         .join(Inspection, Inspection.id == CuttingPlan.inspection_id)
         .join(Roll, Roll.id == Inspection.roll_id)
         .join(Lot, Lot.id == Roll.lot_id)
         .where(CuttingPlan.approved_at.is_not(None), Inspection.finalized_at.is_not(None), Lot.status != "archived")
-        .order_by(CuttingPlan.acknowledged_at.is_not(None), CuttingPlan.approved_at.desc())
+        .order_by(
+            CuttingPlan.completed_at.is_not(None),
+            CuttingPlan.acknowledged_at.is_not(None),
+            func.coalesce(CuttingPlan.completed_at, CuttingPlan.approved_at).desc(),
+        )
     )
     result = []
     for saved, roll_code, challan in rows:
-        inspection, _plan, fingerprint = cutting_data(db, saved.inspection_id)
-        if cutting_block_reason(db, inspection):
+        if saved.approved_at is None:
             continue
-        if saved.source_hash != fingerprint or saved.approved_at is None:
-            continue
+        if saved.completed_at is None:
+            inspection, _plan, fingerprint = cutting_data(db, saved.inspection_id)
+            if cutting_block_reason(db, inspection) or saved.source_hash != fingerprint:
+                continue
+        status = "completed" if saved.completed_at else "acknowledged" if saved.acknowledged_at else "approved"
         result.append(
             {
                 "inspection_id": str(saved.inspection_id),
                 "roll_code": roll_code,
                 "challan": challan,
-                "status": "acknowledged" if saved.acknowledged_at else "approved",
+                "status": status,
                 "approved_at": saved.approved_at.isoformat(),
                 "acknowledged_at": saved.acknowledged_at.isoformat() if saved.acknowledged_at else None,
+                "completed_at": saved.completed_at.isoformat() if saved.completed_at else None,
                 "usable_yd": saved.plan["usable_yd"],
                 "skipped_yd": saved.plan["skipped_yd"],
             }
@@ -890,24 +912,44 @@ def approve_cutting(
     row.source_hash, row.plan = fingerprint, plan
     row.approved_by, row.approved_at = actor.id, datetime.now(UTC)
     row.acknowledged_by, row.acknowledged_at = None, None
+    row.completed_by, row.completed_at = None, None
     record(db, actor, "cutting.approve", "inspection", str(inspection_id), source_hash=fingerprint)
     db.commit()
     return cutting_out(db, inspection_id)
 
 
-@router.post("/inspections/{inspection_id}/cutting/acknowledge")
-def acknowledge_cutting(
-    inspection_id: uuid.UUID, actor: User = Depends(require(Perm.CUTTING_ACKNOWLEDGE)), db: Session = Depends(get_db)
-) -> dict[str, Any]:
+def lock_current_approved_cutting(db: Session, inspection_id: uuid.UUID) -> CuttingPlan:
     db.scalar(select(Inspection).where(Inspection.id == inspection_id).with_for_update())
     inspection, _, fingerprint = cutting_data(db, inspection_id)
     require_cutting_acceptance(db, inspection)
     row = db.scalar(select(CuttingPlan).where(CuttingPlan.inspection_id == inspection_id).with_for_update())
     if row is None or row.approved_at is None or row.source_hash != fingerprint:
         raise HTTPException(409, "a current supervisor approval is required")
+    return row
+
+
+@router.post("/inspections/{inspection_id}/cutting/acknowledge")
+def acknowledge_cutting(
+    inspection_id: uuid.UUID, actor: User = Depends(require(Perm.CUTTING_ACKNOWLEDGE)), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    row = lock_current_approved_cutting(db, inspection_id)
     if row.acknowledged_at is None:
         row.acknowledged_by, row.acknowledged_at = actor.id, datetime.now(UTC)
-        record(db, actor, "cutting.acknowledge", "inspection", str(inspection_id), source_hash=fingerprint)
+        record(db, actor, "cutting.acknowledge", "inspection", str(inspection_id), source_hash=row.source_hash)
+        db.commit()
+    return cutting_out(db, inspection_id)
+
+
+@router.post("/inspections/{inspection_id}/cutting/complete")
+def complete_cutting(
+    inspection_id: uuid.UUID, actor: User = Depends(require(Perm.CUTTING_ACKNOWLEDGE)), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    row = lock_current_approved_cutting(db, inspection_id)
+    if row.acknowledged_at is None:
+        raise HTTPException(409, "acknowledge cutting instructions before marking work done")
+    if row.completed_at is None:
+        row.completed_by, row.completed_at = actor.id, datetime.now(UTC)
+        record(db, actor, "cutting.complete", "inspection", str(inspection_id), source_hash=row.source_hash)
         db.commit()
     return cutting_out(db, inspection_id)
 
@@ -937,6 +979,13 @@ def cutting_pdf(
             else "DO NOT CUT. The whole delivery was rejected for return."
         )
         pdf.multi_cell(0, 7, text=notice, new_x="LMARGIN", new_y="NEXT")
+    elif block_reason == "lot_roll_rejected":
+        notice = (
+            "চালানের সিদ্ধান্তে এই রোল মিলে ফেরতের তালিকায় আছে। এই রোল কাটবেন না।"
+            if lang == "bn"
+            else "DO NOT CUT. This roll is marked for return in the delivery decision."
+        )
+        pdf.multi_cell(0, 7, text=notice, new_x="LMARGIN", new_y="NEXT")
     elif block_reason:
         notice = (
             "কাটিং বন্ধ আছে। রোলের সর্বশেষ পরীক্ষায় সুপারভাইজারের গ্রহণের সিদ্ধান্ত প্রয়োজন।"
@@ -951,6 +1000,7 @@ def cutting_pdf(
     for action, label in (
         ("approved", "অনুমোদন করেছেন" if lang == "bn" else "Approved by"),
         ("acknowledged", "নির্দেশনা গ্রহণ করেছেন" if lang == "bn" else "Acknowledged by"),
+        ("completed", "কাজ শেষ করেছেন" if lang == "bn" else "Completed by"),
     ):
         at = data[f"{action}_at"]
         actor_id = getattr(saved, f"{action}_by") if saved and at else None

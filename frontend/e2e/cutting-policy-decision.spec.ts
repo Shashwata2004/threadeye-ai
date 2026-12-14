@@ -5,9 +5,11 @@ import bn from "../messages/bn.json";
 const id = "00000000-0000-4000-8000-000000000004";
 const root = `/api/v1/inspections/${id}`;
 const rollCode = "ENVOY-TEXTILES-LIMITED-EN-R02-20261211-000013";
-async function mock(page: Page, { failDecision = false, acceptedChallan = false, receipt = false, admin = false } = {}) {
+async function mock(page: Page, {
+  failDecision = false, acceptedChallan = false, receipt = false, admin = false, markedForReturn = false,
+} = {}) {
   let selection = "buyer", approved = receipt;
-  const state = {decisions: 0, selections: 0};
+  const state = {decisions: 0, selections: 0, cuttingCompleted: false};
   const snapshot = {id, roll_id: id, roll_code: rollCode, status: "completed", finalized_at: "2026-11-03T12:00:00Z",
     system_verdict: "BORDERLINE", final_verdict: (receipt ? "ACCEPT" : null) as string | null, decision_reason: null as string | null,
     decision_by: null as string | null, points_total: 8, points_per_100: 38.07, yards_inspected: 13,
@@ -16,6 +18,7 @@ async function mock(page: Page, { failDecision = false, acceptedChallan = false,
       rule_profile: "Default 4-point", lot_id: id, threshold_per_100: 40}};
   const cutting = () => ({inspection_id: id, source_hash: selection, status: receipt ? "acknowledged" : approved ? "approved" : "draft",
     simulated: true, policy_selection: selection, policy_locked: approved, fabric: null, defects: [],
+    approval_block_reason: markedForReturn ? "lot_roll_rejected" : null,
     plan: {length_yd: 13, usable_yd: selection === "all" ? 12 : 13, skipped_yd: selection === "all" ? 1 : 0,
       segments: selection === "all" ? [{start_yd: 0, end_yd: 12, action: "keep"}, {start_yd: 12, end_yd: 13, action: "skip"}]
         : [{start_yd: 0, end_yd: 13, action: "keep"}],
@@ -29,10 +32,16 @@ async function mock(page: Page, { failDecision = false, acceptedChallan = false,
       permissions: ["inspections.read", "lots.read", "rolls.read", "verdict.decide", "cutting.read", "cutting.approve",
         ...(admin ? ["claims.write"] : [])],
     }});
-    if (path === "/api/v1/cutting-notifications") return route.fulfill({json: receipt ? [{
+    if (path === "/api/v1/cutting-notifications") {
+      const completion = state.cuttingCompleted ? [{
+        id: 3, inspection_id: id, challan: snapshot.roll.challan_no, roll_code: snapshot.roll_code,
+        event: "cutting.complete", completed_by: "Test Cutting Master", at: "2026-12-11T12:32:00Z",
+      }] : [];
+      return route.fulfill({json: receipt ? [...completion, {
       id: 1, inspection_id: id, challan: snapshot.roll.challan_no, roll_code: snapshot.roll_code,
       acknowledged_by: "Test Cutting Master", at: "2026-12-11T12:02:00Z",
-    }] : []});
+      }] : completion});
+    }
     if (path === "/api/v1/delivery-notifications") return route.fulfill({json: admin ? [{
       id: 2, lot_id: id, challan: snapshot.roll.challan_no, mill: snapshot.roll.supplier,
       roll_codes: [snapshot.roll_code], roll_count: 1, decision: "ACCEPT", at: "2026-12-11T11:59:00Z",
@@ -74,6 +83,15 @@ async function mock(page: Page, { failDecision = false, acceptedChallan = false,
 }
 
 for (const [locale, messages] of [["en", en], ["bn", bn]] as const) {
+  test(`cutting sheet blocks a roll marked for return in the challan (${locale})`, async ({page, context, baseURL}) => {
+    await context.addCookies([{name: "te_session", value: "ui-test", url: baseURL!}, {name: "NEXT_LOCALE", value: locale, url: baseURL!}]);
+    await mock(page, {markedForReturn: true});
+    await page.goto(`/inspections/${id}/cutting`);
+    const warning = locale === "bn" ? "এই রোল কাটবেন না" : "Do not cut this roll";
+    await expect(page.getByRole("alert").filter({hasText: warning})).toBeVisible();
+    await expect(page.getByRole("button", {name: locale === "bn" ? "কাটিং অনুমোদন" : "Approve cutting plan"})).toBeDisabled();
+  });
+
   test(`cutting policy autosaves and a signed decision survives returning (${locale})`, async ({page, context, baseURL}) => {
     await context.addCookies([{name: "te_session", value: "ui-test", url: baseURL!}, {name: "NEXT_LOCALE", value: locale, url: baseURL!}]);
     await page.addInitScript(theme => localStorage.setItem("te-theme", theme), locale === "bn" ? "dark" : "light");
@@ -115,6 +133,28 @@ for (const [locale, messages] of [["en", en], ["bn", bn]] as const) {
     await page.screenshot({path: `test-results/decision-locked-${locale}.png`, fullPage: true});
   });
 }
+
+test("mark all read clears the badge until a new cutting update is received", async ({page, context, baseURL}) => {
+  await context.addCookies([{name: "te_session", value: "ui-test", url: baseURL!}, {name: "NEXT_LOCALE", value: "en", url: baseURL!}]);
+  const state = await mock(page, {receipt: true});
+  await page.goto(`/inspections/${id}/cutting`);
+  const summary = page.locator("summary").filter({hasText: /^Notifications/});
+  await expect(summary).toHaveText("Notifications (1)");
+  await summary.click();
+  await page.getByRole("button", {name: "Mark all read"}).click();
+  await expect(summary).toHaveText("Notifications");
+  await expect(page.getByText("Test Cutting Master acknowledged the cutting instructions.")).toBeVisible();
+  await page.reload();
+  await expect(summary).toHaveText("Notifications");
+  await summary.click();
+  await expect(page.getByText("Test Cutting Master acknowledged the cutting instructions.")).toBeVisible();
+  await expect(page.getByRole("button", {name: "Mark all read"})).toHaveCount(0);
+  await summary.click();
+  state.cuttingCompleted = true;
+  await summary.click();
+  await expect(summary).toHaveText("Notifications (1)");
+  await expect(page.getByText("Test Cutting Master marked cutting work done.")).toBeVisible();
+});
 
 test("a failed decision request keeps an editable draft after reload", async ({page, context, baseURL}) => {
   await context.addCookies([{name: "te_session", value: "ui-test", url: baseURL!}, {name: "NEXT_LOCALE", value: "en", url: baseURL!}]);

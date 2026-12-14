@@ -3,7 +3,7 @@
 import { useQueries } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { request } from "@/lib/api/operations";
 import type { components } from "@/lib/api/schema";
 import { ghostBtn, useBi } from "./screenKit";
@@ -13,8 +13,12 @@ type Notification = components["schemas"]["DeliveryNotificationOut"]
 const kinds = ["cutting", "delivery", "workflow"] as const;
 type Kind = (typeof kinds)[number];
 
+function seenKey(kind: Kind, userId: string) {
+  return `threadeye.${kind}-notifications.v1.${userId}`;
+}
+
 function readSeen(kind: Kind, userId: string) {
-  try { return Number(localStorage.getItem(`threadeye.${kind}-notifications.v1.${userId}`)) || 0; }
+  try { return Number(localStorage.getItem(seenKey(kind, userId))) || 0; }
   catch { return 0; }
 }
 
@@ -39,6 +43,17 @@ export function Notifications({userId, cutting, delivery, workflow}: {
   const [seen, setSeen] = useState(() => ({
     cutting: readSeen("cutting", userId), delivery: readSeen("delivery", userId), workflow: readSeen("workflow", userId),
   }));
+  useEffect(() => {
+    function syncReadPosition(event: StorageEvent) {
+      const kind = kinds.find(kind => seenKey(kind, userId) === event.key);
+      const position = Number(event.newValue);
+      if (kind && Number.isSafeInteger(position)) {
+        setSeen(current => position > current[kind] ? {...current, [kind]: position} : current);
+      }
+    }
+    window.addEventListener("storage", syncReadPosition);
+    return () => window.removeEventListener("storage", syncReadPosition);
+  }, [userId]);
   const queries = useQueries({
     queries: feeds.map(kind => ({
       queryKey: [`${kind}-notifications`, userId],
@@ -55,11 +70,12 @@ export function Notifications({userId, cutting, delivery, workflow}: {
   function markRead() {
     const next = { ...seen };
     for (const { entry, kind } of entries) next[kind] = Math.max(next[kind], entry.id);
-    setSeen(next);
     for (const kind of feeds) {
-      try { localStorage.setItem(`threadeye.${kind}-notifications.v1.${userId}`, String(next[kind])); }
+      next[kind] = Math.max(next[kind], readSeen(kind, userId));
+      try { localStorage.setItem(seenKey(kind, userId), String(next[kind])); }
       catch { /* The read marker still works for the current session. */ }
     }
+    setSeen(next);
   }
 
   return <details className="relative z-20" onToggle={event => {
@@ -73,10 +89,10 @@ export function Notifications({userId, cutting, delivery, workflow}: {
         <h2 className="text-sm font-semibold">{workflow
           ? activity("workflow")
           : cutting && delivery
-          ? bi("Delivery decisions and cutting receipts", "চালানের সিদ্ধান্ত ও কাটিং নির্দেশনা গ্রহণ")
+          ? bi("Delivery decisions and cutting updates", "চালানের সিদ্ধান্ত ও কাটিংয়ের খবর")
           : delivery
           ? bi("Delivery decisions", "চালানের সিদ্ধান্ত")
-          : bi("Cutting receipts", "কাটিং নির্দেশনা গ্রহণ")}</h2>
+          : bi("Cutting updates", "কাটিংয়ের খবর")}</h2>
         {unread > 0 && <button type="button" className={ghostBtn} onClick={markRead}>{bi("Mark all read", "সব পড়া হয়েছে")}</button>}
       </div>
       {queries.some(query => query.isError) && <p role="alert" className="text-sm">{bi("Could not load notifications.", "নোটিফিকেশন আনা যায়নি।")}</p>}
@@ -95,7 +111,11 @@ export function Notifications({userId, cutting, delivery, workflow}: {
           {entry.id > seen[kind] && <span className="ms-2 text-xs font-semibold">{bi("New", "নতুন")}</span>}
           {"roll_code" in entry ? <>
             <p className="text-xs text-(--te-ink-soft)">{entry.challan}</p>
-            <p>{entry.acknowledged_by
+            <p>{entry.event === "cutting.complete"
+              ? entry.completed_by
+                ? bi(`${entry.completed_by} marked cutting work done.`, `${entry.completed_by} কাটিং কাজ শেষ করেছেন।`)
+                : bi("Cutting work marked done.", "কাটিং কাজ শেষ হয়েছে।")
+              : entry.acknowledged_by
               ? bi(`${entry.acknowledged_by} acknowledged the cutting instructions.`, `${entry.acknowledged_by} কাটিং নির্দেশনা গ্রহণ করেছেন।`)
               : bi("Cutting instructions acknowledged.", "কাটিং নির্দেশনা গ্রহণ করা হয়েছে।")}</p>
           </>

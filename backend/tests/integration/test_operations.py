@@ -403,6 +403,43 @@ def test_whole_delivery_decision_controls_approved_cutting(client: TestClient, l
         assert "DO NOT CUT" in text
 
 
+def test_cutting_completion_requires_receipt_and_notifies_once(client: TestClient) -> None:
+    inspection_id = finalized(client)
+    url = f"/api/v1/inspections/{inspection_id}"
+    cutting = url + "/cutting"
+    feed = "/api/v1/cutting-notifications"
+    login(client, "supervisor")
+    assert client.post(url + "/decision", json={"final_verdict": "ACCEPT", "reason": "Accepted for cutting"}).is_success
+    assert client.post(cutting + "/approve").is_success
+    assert client.post(cutting + "/complete").status_code == 403
+
+    login(client, "cutting")
+    assert client.post(cutting + "/complete").status_code == 409
+    receipt = client.post(cutting + "/acknowledge").json()
+    assert receipt["status"] == "acknowledged" and receipt["completed_at"] is None
+    response = client.post(cutting + "/complete")
+    assert response.is_success, response.text
+    done = response.json()
+    assert done["status"] == "completed" and done["acknowledged_at"] == receipt["acknowledged_at"]
+    assert done["completed_at"] is not None
+    assert client.post(cutting + "/complete").json()["completed_at"] == done["completed_at"]
+    assert client.get(cutting).json()["status"] == "completed"
+    (listed,) = client.get("/api/v1/inspections").json()
+    assert listed["id"] == inspection_id and listed["cutting_status"] == "completed"
+    (work,) = client.get("/api/v1/cutting").json()
+    assert (work["status"], work["completed_at"]) == ("completed", done["completed_at"])
+
+    login(client, "supervisor")
+    complete_notice, receipt_notice = client.get(feed).json()
+    assert complete_notice["event"] == "cutting.complete"
+    assert complete_notice["inspection_id"] == inspection_id
+    assert complete_notice["completed_by"] == receipt_notice["acknowledged_by"]
+    assert complete_notice["roll_code"] == work["roll_code"] and complete_notice["challan"] == work["challan"]
+    assert receipt_notice["event"] == "cutting.acknowledge"
+    login(client, "admin")
+    assert client.get(feed).json()[0] == complete_notice
+
+
 def test_cutting_approval_acknowledgment_pdf_and_labels(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     id_ = finalized(client)
     legacy_code = "TE-000001"

@@ -23,7 +23,7 @@ import {
   useBi,
 } from "@/components/screenKit";
 
-// Supplier scorecards (M5): GET /suppliers/scorecard, from each roll's latest finalized inspection.
+// Both rates use the inspections selected by the scorecard API, including signed delivery history.
 const FAIL_LIMIT = 40;
 const MillTrend = dynamic(() => import("@/components/charts/MillTrend"), { ssr: false });
 
@@ -46,7 +46,10 @@ interface Delivery {
 interface Mill {
   id: string;
   name: string;
-  acceptance: number;
+  inspected: number;
+  passed: number;
+  qcAccepted: number;
+  qcDecided: number;
   avgPts: number;
   claims: number;
   shortage: number;
@@ -62,7 +65,10 @@ function toMill(c: Card): Mill {
   return {
     id: c.id,
     name: c.name,
-    acceptance: c.acceptance ?? 0,
+    inspected: c.rolls_inspected,
+    passed: c.deliveries.reduce((sum, d) => sum + d.passed, 0),
+    qcAccepted: c.qc_accepted ?? 0,
+    qcDecided: c.qc_decided ?? 0,
     avgPts: c.avg_points_per_100 ?? 0,
     claims: c.claims,
     shortage: c.shortage ?? 0,
@@ -103,7 +109,8 @@ export default function SuppliersPage() {
   const MONTHS = useMemo(
     () =>
       (cards?.[0]?.trend ?? []).map((m) => {
-        const label = format.dateTime(new Date(`${m.month}-01T00:00:00`), { month: "short" });
+        // The API has already grouped these months in Dhaka, regardless of the browser's zone.
+        const label = format.dateTime(new Date(`${m.month}-01T00:00:00Z`), { month: "short" });
         return { key: m.month, en: label, bn: label };
       }),
     [cards, format],
@@ -116,17 +123,19 @@ export default function SuppliersPage() {
   const view = useMemo(() => {
     if (selected) return selected;
     if (!MILLS.length) return null;
-    // All mills: weighted by inspected rolls (a month counts the mills with rolls in it).
-    const rolls = (m: Mill) => m.deliveries.reduce((s, d) => s + d.pass + d.review + d.fail, 0);
-    const total = MILLS.reduce((s, m) => s + rolls(m), 0) || 1;
-    const weighted = (f: (m: Mill) => number) => MILLS.reduce((s, m) => s + f(m) * rolls(m), 0) / total;
+    // Sum counts before dividing. A mill can have more inspections than signed decisions.
+    const total = MILLS.reduce((sum, m) => sum + m.inspected, 0);
+    const weighted = (f: (m: Mill) => number) => MILLS.reduce((s, m) => s + f(m) * m.inspected, 0) / total;
     const monthly = (i: number) => {
       const withData = MILLS.filter((m) => m.trend[i] !== null);
       const n = withData.reduce((s, m) => s + (m.monthlyRolls[i] ?? 0), 0);
       return n ? withData.reduce((s, m) => s + (m.trend[i] ?? 0) * (m.monthlyRolls[i] ?? 0), 0) / n : null;
     };
     return {
-      acceptance: weighted((m) => m.acceptance),
+      inspected: total,
+      passed: MILLS.reduce((sum, m) => sum + m.passed, 0),
+      qcAccepted: MILLS.reduce((sum, m) => sum + m.qcAccepted, 0),
+      qcDecided: MILLS.reduce((sum, m) => sum + m.qcDecided, 0),
       avgPts: weighted((m) => m.avgPts),
       claims: MILLS.reduce((s, m) => s + m.claims, 0),
       shortage: weighted((m) => m.shortage),
@@ -134,6 +143,12 @@ export default function SuppliersPage() {
       mix: null,
     };
   }, [selected, MILLS, MONTHS]);
+
+  const passRate = view?.inspected ? view.passed / view.inspected : null;
+  const qcRate = view?.qcDecided ? view.qcAccepted / view.qcDecided : null;
+  const counts = (part: number, total: number) => format.number(part) + "/" + format.number(total);
+  const rateLabel = (rate: number | null) =>
+    rate === null ? NONE : format.number(rate, { style: "percent", maximumFractionDigits: 1 });
 
   const rows = MILLS.filter((m) => !selected || m.id === selected.id)
     .flatMap((m) => m.deliveries.map((d) => ({ ...d, mill: m.name })))
@@ -193,12 +208,22 @@ export default function SuppliersPage() {
         </label>
       </Card>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         <KpiCard
-          label={bi("Mill acceptance rate", "মিলের গ্রহণযোগ্যতার হার")}
-          value={view ? pct(view.acceptance) : NONE}
-          sub={bi("Rolls accepted", "গৃহীত রোল")}
-          tone={view && view.acceptance < 0.85 ? "amber" : "emerald"}
+          label={bi("Mill pass rate", "মিলের পাসের হার")}
+          value={rateLabel(passRate)}
+          sub={view && <>{counts(view.passed, view.inspected)} · {bi("Passed / inspected", "পাস / পরীক্ষিত")}</>}
+          tone={passRate !== null && passRate < 0.85 ? "amber" : "emerald"}
+        />
+        <KpiCard
+          label={bi("QC acceptance rate", "QC গ্রহণের হার")}
+          value={rateLabel(qcRate)}
+          sub={view?.qcDecided ? (
+            <>
+              {counts(view.qcAccepted, view.qcDecided)} · {bi("QC decisions to accept, including claims", "QC সিদ্ধান্তে গৃহীত (ক্লেইমসহ)")}
+            </>
+          ) : bi("No QC decisions yet", "এখনো QC সিদ্ধান্ত হয়নি")}
+          tone="teal"
         />
         <KpiCard
           label={bi("Avg points / 100 sq yd", "গড় পয়েন্ট / ১০০ বর্গগজ")}

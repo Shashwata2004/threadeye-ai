@@ -12,6 +12,13 @@ import { Button, Field, inputClass } from "@/components/form";
 import { api, hasPerm, type Lot } from "@/lib/api/client";
 import { errorDetail, useLotPage, type LotFilters, useMasterData, useMe, useRegistrationSuggestions } from "@/lib/api/hooks";
 
+const decisionStyles = {
+  ACCEPT: "te-lot-verdict--accept",
+  ACCEPT_WITH_REJECTS: "te-lot-verdict--review",
+  REJECT: "te-lot-verdict--reject",
+  INSPECT_ALL: "te-lot-verdict--hold",
+} as const;
+
 function today(): string {
   return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Dhaka" }).format(new Date());
 }
@@ -344,6 +351,7 @@ export default function LotsPage() {
                 <th className="px-3 py-2">{bi("Inspected · QC signed", "পরীক্ষিত · QC সিদ্ধান্ত")}</th>
                 <th className="px-3 py-2">{t("lots.received")}</th>
                 <th className="px-3 py-2">{t("lots.status")}</th>
+                <th scope="col" className="px-3 py-2">{bi("Challan decision", "চালানের সিদ্ধান্ত")}</th>
                 {canDelete && <th scope="col" className="px-3 py-2">{t("lots.actions")}</th>}
               </tr>
             </thead>
@@ -369,6 +377,13 @@ export default function LotsPage() {
                     {format.dateTime(new Date(lot.received_at), { dateStyle: "medium" })}
                   </td>
                   <td className="px-3 py-2">{t(`status.${lot.status}`)}</td>
+                  <td className="px-3 py-2">
+                    {lot.decision ? (
+                      <span className={`te-lot-verdict-status inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${decisionStyles[lot.decision]}`}>
+                        {t(`lotVerdict.decisions.${lot.decision}`)}
+                      </span>
+                    ) : t("inspect.challanDecisionPending")}
+                  </td>
                   {canDelete && <td className="px-3 py-2">
                     <Button variant="secondary" className="text-red-700" onClick={() => {
                       setSelected(lot);

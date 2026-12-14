@@ -11,18 +11,20 @@ export interface Cutting {
   inspection_id: string; source_hash: string; simulated: boolean;
   policy_selection?: "buyer" | "all" | "two_plus" | "three_plus" | "four_plus";
   policy_locked?: boolean;
-  approval_block_reason?: "lot_rejected" | "rejected" | "superseded" | "awaiting_acceptance" | null;
+  approval_block_reason?: "lot_rejected" | "lot_roll_rejected" | "rejected" | "superseded" | "awaiting_acceptance" | null;
   fabric?: {image_url: string; length_yd: number; width_cm: number} | null;
   defects?: {id: string; number: number; cls: string; start_yd: number; end_yd: number;
     across_start_cm: number; across_end_cm: number}[];
-  status: "draft" | "approved" | "acknowledged"; approved_at: string | null; acknowledged_at: string | null;
+  status: "draft" | "approved" | "acknowledged" | "completed";
+  approved_at: string | null; acknowledged_at: string | null; completed_at: string | null;
   plan: {length_yd: number; usable_yd: number; skipped_yd: number;
     segments: {start_yd: number; end_yd: number; action: "keep" | "skip"}[];
     policy: {margin_in: number; min_piece_yd: number; min_points_to_cut: number}};
 }
 export interface CuttingWork {
   inspection_id: string; roll_code: string; challan: string;
-  status: "approved" | "acknowledged"; approved_at: string; acknowledged_at: string | null;
+  status: "approved" | "acknowledged" | "completed";
+  approved_at: string; acknowledged_at: string | null; completed_at: string | null;
   usable_yd: number; skipped_yd: number;
 }
 export interface Dashboard {

@@ -3,16 +3,20 @@ supervisor, audited."""
 
 from __future__ import annotations
 
+import shutil
+import subprocess
 from datetime import UTC, datetime
 from typing import Any
+from unittest.mock import patch
 from uuid import UUID
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from tests.conftest import login
 from tests.integration.test_live_inspection import META, _run_to_end, _start
-from threadeye.db.models import AuditLog, Lot
+from threadeye.db.models import AuditLog, CuttingPlan, Inspection, Lot
 from threadeye.db.session import get_sessionmaker
 
 
@@ -170,6 +174,39 @@ def test_a_failed_roll_counts_as_failed_when_accepted_with_a_claim(client: TestC
     v = client.get(f"/api/v1/lots/{lot_id}/verdict").json()
     # Every roll inspected, the only one failed: above the 50 % reject limit.
     assert (v["status"], v["failed"], v["rolls"][0]["verdict"]) == ("REJECT", 1, "FAIL")
+    response = client.post(f"/api/v1/lots/{lot_id}/decision", json={"decision": "ACCEPT", "reason": "Receive delivery"})
+    assert response.status_code == 409
+
+
+def test_scorecard_separates_passes_from_signed_qc_acceptance(client: TestClient) -> None:
+    _, codes = _lot(client, "CH-QC-RATES", 4)
+    ids = [_inspect_to_verdict(client, code) for code in codes]
+    login(client, "supervisor")
+
+    def scorecard() -> dict[str, Any]:
+        cards = client.get("/api/v1/suppliers/scorecard").json()
+        return next(m for m in cards if m["rolls_inspected"])
+
+    pending = scorecard()
+    assert pending["rolls_inspected"] == 4
+    assert pending["qc_decided"] == 0 and pending["qc_acceptance_rate"] is None
+    for inspection_id in ids[:3]:
+        response = client.post(
+            f"/api/v1/inspections/{inspection_id}/decision", json={"final_verdict": "ACCEPT", "reason": "QC override"}
+        )
+        assert response.is_success
+    partial = scorecard()
+    assert (partial["qc_accepted"], partial["qc_decided"], partial["qc_acceptance_rate"]) == (3, 3, 1.0)
+    response = client.post(
+        f"/api/v1/inspections/{ids[3]}/decision",
+        json={"final_verdict": "ACCEPT_WITH_CLAIM", "reason": "keep and claim"},
+    )
+    assert response.is_success
+    mill = scorecard()
+    assert (mill["pass_rate"], mill["qc_acceptance_rate"]) == (0.75, 1.0)
+    assert (mill["qc_accepted"], mill["qc_decided"], mill["claims"]) == (4, 4, 1)
+    assert mill["deliveries"][0]["failed"] == 1
+    assert mill["acceptance"] == mill["pass_rate"]
 
 
 def test_supplier_scorecard_from_finalized_rolls(client: TestClient) -> None:
@@ -196,6 +233,36 @@ def test_supplier_scorecard_from_finalized_rolls(client: TestClient) -> None:
     assert delivery["shortage_yd"] > 0 and 0 < mill["shortage"] <= 1
 
 
+def test_scorecard_uses_dhaka_midnight_for_rolls_and_six_month_window(client: TestClient) -> None:
+    _, codes = _lot(client, "CH-MONTH", 3)
+    ids = [UUID(_inspect_to_verdict(client, code)) for code in codes]
+    times = [
+        datetime(2026, 11, 30, 17, 59, 59, tzinfo=UTC),  # November in Dhaka
+        datetime(2026, 11, 30, 18, 0, tzinfo=UTC),  # December 1, midnight
+        datetime(2026, 12, 31, 18, 0, tzinfo=UTC),  # January 1, midnight
+    ]
+    with get_sessionmaker()() as db:
+        for inspection_id, at in zip(ids, times, strict=True):
+            inspection = db.get(Inspection, inspection_id)
+            assert inspection is not None
+            inspection.finalized_at = at
+        db.commit()
+
+    login(client, "merchandiser")
+    with patch("threadeye.api.routers.receiving.datetime") as clock:
+        clock.now.side_effect = lambda tz: times[-1].astimezone(tz)
+        cards = client.get("/api/v1/suppliers/scorecard").json()
+    trend = next(m["trend"] for m in cards if m["rolls_inspected"])
+    assert [(m["month"], m["rolls"]) for m in trend] == [
+        ("2026-08", 0),
+        ("2026-09", 0),
+        ("2026-10", 0),
+        ("2026-11", 1),
+        ("2026-12", 1),
+        ("2027-01", 1),
+    ]
+
+
 def test_claim_pack_contains_evidence_and_records_the_zip_checksum_in_audit(client: TestClient) -> None:
     import hashlib
     import io
@@ -216,10 +283,12 @@ def test_claim_pack_contains_evidence_and_records_the_zip_checksum_in_audit(clie
         ).status_code
         == 200
     )
-    login(client, "supervisor")
-    decided = client.post(
-        f"/api/v1/lots/{lot_id}/decision", json={"decision": "ACCEPT_WITH_REJECTS", "reason": "exclude bad roll"}
-    )
+    lot_url = f"/api/v1/lots/{lot_id}"
+    invalid = client.post(lot_url + "/decision", json={"decision": "ACCEPT", "reason": "Accept delivery"})
+    assert invalid.status_code == 409
+    assert "Accept with rejects" in invalid.json()["detail"]
+    assert client.get(lot_url).json()["decision"] is None
+    decided = client.post(lot_url + "/decision", json={"decision": "ACCEPT_WITH_REJECTS", "reason": "exclude bad roll"})
     assert decided.status_code == 200 and decided.json()["claim_eligible"] is True
     assert (
         client.post(
@@ -232,7 +301,9 @@ def test_claim_pack_contains_evidence_and_records_the_zip_checksum_in_audit(clie
     assert client.get(f"/api/v1/lots/{lot_id}/claim-pack.zip").status_code == 403
     login(client, "merchandiser")
     cards = client.get("/api/v1/suppliers/scorecard").json()
-    delivery = next(d for m in cards for d in m["deliveries"] if d["lot_id"] == lot_id)
+    mill = next(m for m in cards if m["rolls_inspected"])
+    assert (mill["qc_accepted"], mill["qc_decided"], mill["qc_acceptance_rate"]) == (0, 1, 0.0)
+    delivery = next(d for d in mill["deliveries"] if d["lot_id"] == lot_id)
     assert delivery["claim_eligible"] is True and delivery["lot_decision"] == "ACCEPT_WITH_REJECTS"
     r = client.get(f"/api/v1/lots/{lot_id}/claim-pack.zip")
     assert r.status_code == 200, r.text
@@ -322,6 +393,75 @@ def test_new_revision_preserves_cutting_receipt_and_needs_fresh_review(client: T
     assert client.get(f"/api/v1/inspections/{fresh}").json()["roll"]["declared_length_yd"] == 99
     assert client.get(lot_url).json()["rolls_inspected"] == 1
     assert client.get(lot_url).json()["rolls_decided"] == 0
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_reinspection_cannot_release_roll_signed_for_return(client: TestClient, legacy: bool) -> None:
+    lot_id, (returned_code, kept_code) = _lot(client, "CH-PARTIAL-RETURN", 2)
+    returned_id = _inspect_to_verdict(client, returned_code)
+    kept_id = _inspect_to_verdict(client, kept_code)
+    login(client, "supervisor")
+    for inspection_id, decision in [(returned_id, "REJECT"), (kept_id, "ACCEPT_WITH_CLAIM")]:
+        response = client.post(
+            f"/api/v1/inspections/{inspection_id}/decision", json={"final_verdict": decision, "reason": "QC review"}
+        )
+        assert response.is_success, response.text
+    lot_url = f"/api/v1/lots/{lot_id}"
+    assert client.post(
+        lot_url + "/decision", json={"decision": "ACCEPT_WITH_REJECTS", "reason": "One roll for return"}
+    ).is_success
+    if legacy:
+        with get_sessionmaker()() as db:
+            lot = db.get(Lot, UUID(lot_id))
+            assert lot is not None
+            lot.decision_snapshot = None
+            db.commit()
+    login(client, "merchandiser")
+    claim_url = lot_url + "/claim-pack.zip"
+    claim = client.get(claim_url)
+    assert claim.is_success, claim.text
+
+    fresh_id = _inspect_to_verdict(client, returned_code)
+    login(client, "supervisor")
+    roll_url = f"/api/v1/inspections/{fresh_id}"
+    assert client.post(roll_url + "/decision", json={"final_verdict": "ACCEPT", "reason": "Rechecked"}).is_success
+    cutting_url = roll_url + "/cutting"
+    sheet = client.get(cutting_url).json()
+    assert sheet["approval_block_reason"] == "lot_roll_rejected"
+    assert client.post(cutting_url + "/approve").status_code == 409
+
+    kept_cutting_url = f"/api/v1/inspections/{kept_id}/cutting"
+    assert client.post(kept_cutting_url + "/approve").is_success
+    # A plan approved before this fix also needs to be filtered out of cutting work.
+    with get_sessionmaker()() as db:
+        lot = db.get(Lot, UUID(lot_id))
+        assert lot is not None
+        db.add(
+            CuttingPlan(
+                inspection_id=UUID(fresh_id),
+                source_hash=sheet["source_hash"],
+                plan=sheet["plan"],
+                approved_at=datetime.now(UTC),
+                approved_by=lot.decision_by,
+            )
+        )
+        db.commit()
+
+    login(client, "cutting")
+    assert [row["inspection_id"] for row in client.get("/api/v1/cutting").json()] == [kept_id]
+    assert client.post(cutting_url + "/acknowledge").status_code == 409
+    assert client.post(cutting_url + "/complete").status_code == 409
+    assert client.post(kept_cutting_url + "/acknowledge").is_success
+    if not legacy and (pdftotext := shutil.which("pdftotext")):
+        pdf = client.get(cutting_url + ".pdf?lang=en")
+        assert pdf.is_success
+        output = subprocess.run(  # noqa: S603 - fixed command with an isolated test PDF
+            [pdftotext, "-", "-"], input=pdf.content, capture_output=True, check=True
+        ).stdout.decode()
+        assert "DO NOT CUT. This roll is marked for return in the delivery decision." in output
+
+    login(client, "merchandiser")
+    assert client.get(claim_url).content == claim.content
 
 
 def test_first_claim_after_reinspection_and_later_evidence_versions(client: TestClient) -> None:

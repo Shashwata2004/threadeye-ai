@@ -40,7 +40,55 @@ async function fixtures(page: Page, locale: string, empty = false) {
   });
 }
 
+test.describe("mill trend outside Bangladesh", () => {
+  test.use({ timezoneId: "Asia/Tokyo" });
+
+  test("month labels preserve the Dhaka months returned by the API", async ({ page, context, baseURL }) => {
+    await context.addCookies([{ name: "te_session", value: "chart-fixture", url: baseURL! }, { name: "NEXT_LOCALE", value: "en", url: baseURL! }]);
+    await fixtures(page, "en");
+    await page.goto("/suppliers");
+    const trend = page.getByTestId("mill-trend");
+    await trend.locator("summary").click();
+    await expect(trend.getByRole("row").nth(1)).toContainText("Oct");
+    await expect(trend.getByRole("row").nth(2)).toContainText("Nov");
+  });
+});
+
 for (const locale of ["en", "bn"] as const) {
+  test(`mill pass and QC acceptance rates use different roll counts (${locale})`, async ({ page, context, baseURL }) => {
+    await context.addCookies([{ name: "te_session", value: "chart-fixture", url: baseURL! },
+      { name: "NEXT_LOCALE", value: locale, url: baseURL! }]);
+    await fixtures(page, locale);
+    const mills = [
+      { id: "kept", passed: 3, failed: 1, qc_accepted: 4, qc_decided: 4 },
+      { id: "returned", passed: 0, failed: 1, qc_accepted: 0, qc_decided: 1 },
+      { id: "pending", passed: 1, failed: 0, qc_accepted: 0, qc_decided: 0 },
+    ];
+    await page.route("**/api/v1/suppliers/scorecard", route => route.fulfill({
+      json: mills.map(m => ({
+        ...m, name: m.id, rolls_inspected: m.passed + m.failed, claims: m.failed, trend: [], mix: [],
+        pass_rate: m.passed / (m.passed + m.failed), qc_acceptance_rate: m.qc_decided ? m.qc_accepted / m.qc_decided : null,
+        deliveries: [{ ...m, lot_id: m.id, challan: m.id, fabric: "Twill", received: "2026-12-14", review: 0,
+          avg_points_per_100: 25, shortage_yd: 0, claims: m.failed, status: "review" }],
+      })),
+    }));
+    await page.goto("/suppliers");
+    const pass = page.getByText(locale === "bn" ? "মিলের পাসের হার" : "Mill pass rate", { exact: true }).locator("..");
+    const qc = page.getByText(locale === "bn" ? "QC গ্রহণের হার" : "QC acceptance rate", { exact: true }).locator("..");
+    await expect(pass).toContainText(locale === "bn" ? "৬৬.৭%" : "66.7%");
+    await expect(qc).toContainText(locale === "bn" ? "৮০%" : "80%");
+    const picker = page.getByRole("combobox");
+    await picker.selectOption("kept");
+    await expect(pass).toContainText(locale === "bn" ? "৭৫%" : "75%");
+    await expect(qc).toContainText(locale === "bn" ? "১০০%" : "100%");
+    await expect(qc).toContainText(locale === "bn" ? "৪/৪" : "4/4");
+    await picker.selectOption("returned");
+    await expect(qc).toContainText(locale === "bn" ? "০%" : "0%");
+    await picker.selectOption("pending");
+    await expect(qc).toContainText("—");
+    await expect(pass).toContainText(locale === "bn" ? "১০০%" : "100%");
+  });
+
   test(`charts render actual values, gaps and filters (${locale})`, async ({ page, context, baseURL }) => {
     const errors: string[] = [];
     page.on("pageerror", err => errors.push(err.message));
