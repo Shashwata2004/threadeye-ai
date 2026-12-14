@@ -6,7 +6,7 @@
 [Presentation video](https://youtu.be/dFBMcYwV3NI) · [Team and live documentation](https://threadeye-web.vercel.app/docs#team)
 
 **Team.** Shashwata Nandi, Mohammad Mahmudul Kabir Fahmid, Arin Saha Turja, Abshary Jahin and Rupanty Saha.
-The competition portal holds the registration details and private judge credentials.
+Use the competition portal for the registration details and private credential handoff.
 
 **Problem.** Fabric QC teams need to detect and document defects before cutting, and preserve enough evidence
 to justify decisions and claims to mills.

@@ -5,7 +5,8 @@
 
 Use the temporary judge credentials shared privately by the team. The six `judge-*` accounts
 cover the walkthrough without administrator access. The first hosted request may take a little
-longer. Use the header controls to switch between Bangla and English.
+longer. Use the header controls to switch between Bangla and English. After judging, the team can
+deactivate the temporary accounts in **Admin → Users**.
 
 | Role | What to do |
 | --- | --- |
