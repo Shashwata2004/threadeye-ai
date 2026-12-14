@@ -19,7 +19,6 @@ filters. Inspectors see their own open work. Users with `dashboard.read` can see
 | Rejected share of reviewed AI flags | Inspector-rejected detector flags divided by reviewed detector flags. Manual additions are excluded. This measures reviewer decisions, not independent test-set accuracy. |
 | Top defect types | Confirmed scored defects on the selected inspections |
 | By machine or mill | Counts of the selected rolls grouped by machine or supplier |
-| Verification | Latest check per machine on the selected day, or today for an all-dates view. A completed check is GREEN or RED according to its tolerances. No run is AMBER. |
 
 ## Mill scorecards
 
@@ -46,14 +45,13 @@ snapshot use the latest finalization at or before the decision time. Exclude arc
   declared yards for rolls with measured inspection length. Extra fabric on one roll cannot
   cancel a shortage on another.
 
-## Verification and impact
+## Evaluation evidence and impact
 
-Reference checks record recall, false alarms and absolute normalized-score difference against the
-known answer key. Each run stores its tolerances. A RED result warns the inspector on the matching
-machine. These checks verify software behavior on known footage. Physical camera health requires
-separate checks.
+The repository [impact report](impact/REPORT.md) records recall, false alarms and the scoring difference
+on a known regression roll. These results measure software behavior on that footage. Physical camera
+health requires separate checks.
 
-Benchmarks require a held-out test manifest. Preserve source-group exclusion evidence alongside
+Dataset test runs use a held-out test manifest. Preserve source-group exclusion evidence alongside
 that manifest. Repeated demo runs are regression checks. Report simulated and trained-model results
 separately. Headless processing time excludes network, browser and human review.
 

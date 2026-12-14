@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { hasPerm, type Inspection, type Defect } from "@/lib/api/client";
+import { cloudDemo, hasPerm, type Inspection, type Defect } from "@/lib/api/client";
 import { useMe, useTrack } from "@/lib/api/hooks";
 import { request, type Run } from "@/lib/api/operations";
 import { Card, CardTitle, Field, inputCls, primaryBtn, ghostBtn, screenRoot, useBi } from "./screenKit";
@@ -68,7 +68,9 @@ export function InspectionEvidenceTools({inspection, defects}: {inspection: Insp
       <select aria-label={bi("Defect clip", "ত্রুটির ক্লিপ")} className={inputCls} value={selected?.id ?? ""} onChange={(e) => setDefectId(e.target.value)}>
         {defects.map((d) => <option key={d.id} value={d.id}>#{d.defect_no} {d.current_cls} · {d.center_yd.toFixed(2)} yd</option>)}</select>
       {track?.video_url && <video key={selected?.id} controls preload="metadata" className="my-3 max-h-72 w-full" src={`${track.video_url}#t=${start},${start + 4}`}/>}
-      {hasPerm(me, "reports.generate") && <button className={ghostBtn} disabled={busy || !selected} onClick={async () => {
+      {cloudDemo && <p className="text-sm">{bi("Play the source video here. To export a new MP4 clip, open this roll in the local app.",
+        "এখানে উৎস ভিডিও চালাতে পারবেন। নতুন MP4 ক্লিপ তৈরি করতে লোকাল অ্যাপে রোলটি খুলুন।")}</p>}
+      {!cloudDemo && hasPerm(me, "reports.generate") && <button className={ghostBtn} disabled={busy || !selected} onClick={async () => {
         setBusy(true); setError("");
         try {await request(`/api/v1/inspections/${inspection.id}/defects/${selected?.id}/clip`, {});
           await client.invalidateQueries({queryKey: ["clips", inspection.id]});}

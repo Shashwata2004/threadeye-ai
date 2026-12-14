@@ -3,16 +3,12 @@
 import { useTranslations } from "next-intl";
 import { useHealth } from "@/lib/api/hooks";
 
-/**
- * Honesty rule (PLAN.md §2, brief §11): every screen shows this banner while the detector or the
- * video source is simulated. It reads the public /health endpoint, so it also shows on the login
- * page. If the status is unknown it is shown anyway: we never risk hiding it.
- */
+/** The public health endpoint describes the default detector, independent of any roll's recording. */
 export function ModeBanner() {
   const t = useTranslations("mode");
   const { data } = useHealth();
-  // The trained detector is real AI, but the camera is still the simulator's video: say both.
-  if (data && !data.simulated_mode)
+  if (!data) return null;
+  if (!data.simulated_mode)
     return (
       <div role="status" data-testid="real-model-banner" className="w-full bg-teal-700 px-4 py-1.5 text-center text-sm font-bold text-white">
         {t("realModelBanner")}
@@ -40,6 +36,13 @@ export function ProviderBadge({ name, simulated }: { name: string; simulated: bo
       {t("provider", { name })}
     </span>
   );
+}
+
+export function FootageBadge({ simulated }: { simulated: boolean }) {
+  const t = useTranslations("mode");
+  return <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-800">
+    {t(simulated ? "simulatedFootage" : "cameraFootage")}
+  </span>;
 }
 
 /** Shown on any sample/fictional entity or aggregate that contains one. */

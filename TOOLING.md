@@ -1,7 +1,7 @@
 # Tooling, IDE, memory/context files and MCP disclosure
 
 This covers the **Tooling + IDE + memory/context files** and **MCP usage** submission sections.
-AI-assisted coding is allowed and is disclosed in full. Update this file whenever a tool is added.
+This record covers the AI-assisted work and tools documented by the project.
 
 ## AI coding assistants
 | Tool | Model | Used for | Since |
@@ -9,7 +9,7 @@ AI-assisted coding is allowed and is disclosed in full. Update this file wheneve
 | Claude Code, desktop app (Code tab) | Claude Opus 5.5 (`claude-opus-5-5`); the session also ran on Opus 4.7 and Opus 5 when the model was switched | Plan mode for the build plan (`docs/PLAN.md`); M0, M1 and M2 implementation; Supabase setup | 2026-10-03 |
 | Codex | Model identifier not recorded in the project | Repository review; mode disclosure, impact measurement, M4–M6 operations, tests and documentation; see `docs/MILESTONES.md` | 2026-11-03 |
 
-Every prompt is recorded in [PROMPTS.md](PROMPTS.md). Code produced with AI help is reviewed by a team member before merge (PR review rule, PLAN.md §10).
+[PROMPTS.md](PROMPTS.md) records selected requests and summaries. Git history records the resulting changes. The original review workflow is documented in PLAN.md §10.
 
 ## Memory / context files
 | File | Location | Purpose |
@@ -147,13 +147,11 @@ and verification. This adds no external AI API to the product and no external se
 runtime. Earlier MCP usage remains recorded above. Repository publication and release publishing were
 explicitly excluded by the owner.
 
-## IDEs and editors (team: fill in your own)
-| Member / role | IDE | AI extensions |
-|---|---|---|
-| A (Backend) | _to fill_ | _to fill_ |
-| B (Frontend) | _to fill_ | _to fill_ |
-| C (AI/Integration) | _to fill_ | _to fill_ |
-| D (Reports/QA/Demo) | _to fill_ | _to fill_ |
+## Team tooling disclosure
+
+The recorded project workflows used Claude Code desktop and Codex. Individual IDE and extension
+choices are not recorded in the repository. The [public team roster](https://threadeye-web.vercel.app/docs#team)
+lists the five members and their project roles.
 
 ## Build and runtime tooling
 | Tool | Version (M0) | Purpose |
@@ -219,3 +217,11 @@ The image was resized to 1800px maximum width and converted to WebP. CSS overlay
 provide text contrast. Visible attribution appears on the docs page. This replaces
 the initial generated concept image; it implies no factory partnership or endorsement.
 Scoped docs styles add the hero, readable theme-aware cards and chapter navigation.
+
+
+## Submission release — 2026-12-14
+
+Codex assisted with the cutting completion and mill scorecard changes and the submission review.
+The release work used the local shell, Git, GitHub CLI, Vercel CLI and the app's administration API
+to refresh the published documentation and configure temporary judge roles. The same Python/fpdf2
+handout builder regenerated the PDF. These tools are used for development and release operations.

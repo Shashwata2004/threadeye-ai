@@ -14,7 +14,7 @@ for (const locale of ["en", "bn"] as const) {
         ? route.fulfill({contentType: "image/jpeg", body: await readFile(process.env.E2E_FABRIC_IMAGE)})
         : route.fulfill({contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="125"><rect width="1000" height="125" fill="#888"/></svg>'});
       if (path.endsWith("/cutting")) return route.fulfill({json: {
-        inspection_id: id, source_hash: "test-plan", simulated: true, status: "draft",
+        inspection_id: id, source_hash: "test-plan", simulated: locale === "bn", status: "draft",
         fabric: {image_url: `/api/v1/inspections/${id}/cutting/fabric.jpg`, length_yd: 13, width_cm: 150},
         defects: [{id: "d1", number: 1, cls: "broken_yarn", start_yd: 10.5, end_yd: 10.6, across_start_cm: 45, across_end_cm: 65}],
         plan: {length_yd: 13, usable_yd: 12.5, skipped_yd: 0.5, segments: [
@@ -27,7 +27,7 @@ for (const locale of ["en", "bn"] as const) {
     await page.goto(`/inspections/${id}/cutting`);
     const map = page.getByRole("img", {name: locale === "bn" ? "স্বচ্ছ কাটিং চিহ্নসহ কাপড়ের রোল" : "Fabric roll with transparent cutting overlays"});
     await expect(map.locator("image")).toBeVisible();
-    await expect(page.locator("p[role=status]")).toContainText(locale === "bn" ? "সিমুলেটেড ভিডিওর কাপড়" : "Fabric strips stitched");
+    await expect(page.locator("p[role=status]")).toContainText(locale === "bn" ? "সিমুলেটেড ভিডিওর ফ্রেম" : "Fabric strips stitched from the inspection recording");
     await expect(page.getByTestId("skip-overlay")).toHaveCount(2);
     await expect(page.getByTestId("skip-overlay").first()).toHaveAttribute("fill-opacity", "0.3");
     const defect = page.getByTestId("confirmed-defect-box");

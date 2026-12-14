@@ -30,8 +30,13 @@ export function CuttingRollMap({data}: {data: Cutting}) {
     <p className="text-sm text-slate-500" role="status">{!fabric || failed
       ? bi("Fabric image unavailable here; showing the cutting diagram.", "এখানে কাপড়ের ছবি পাওয়া যাচ্ছে না; কাটিংয়ের মানচিত্র দেখানো হচ্ছে।")
       : !loaded ? bi("Building the fabric strip from the video…", "ভিডিও থেকে কাপড়ের ছবি তৈরি হচ্ছে…")
-      : bi("Fabric strips stitched from the simulated video. Grey areas have no unobstructed image. Only confirmed inspection defects are boxed; red zones include cutting margins. Yards run left to right; fabric width runs top to bottom.",
-        "সিমুলেটেড ভিডিওর কাপড় জোড়া দিয়ে তৈরি ছবি। ধূসর অংশে বাধাহীন ছবি পাওয়া যায়নি। বক্সে শুধু পরীক্ষায় নিশ্চিত করা ত্রুটি; লাল অংশে কাটিং মার্জিনও আছে। বাম থেকে ডানে গজ, ওপর থেকে নিচে কাপড়ের প্রস্থ।")}</p>
+      : <>
+        {data.simulated
+          ? bi("Fabric strips stitched from simulated footage.", "সিমুলেটেড ভিডিওর ফ্রেম জুড়ে তৈরি ছবি।")
+          : bi("Fabric strips stitched from the inspection recording.", "পরিদর্শনের ভিডিওর ফ্রেম জুড়ে তৈরি ছবি।")}{" "}
+        {bi("Grey areas have no unobstructed image. Boxes show confirmed defects. Red zones include cutting margins. Yards run left to right, with fabric width top to bottom.",
+          "ধূসর অংশে বাধাহীন ছবি পাওয়া যায়নি। বক্সে নিশ্চিত ত্রুটি দেখা যায়। লাল অংশে কাটিং মার্জিনও আছে। বাম থেকে ডানে গজ, ওপর থেকে নিচে কাপড়ের প্রস্থ।")}
+      </>}</p>
     <div className="overflow-x-auto rounded border border-slate-500">
       <div style={{width: `${zoom * 100}%`, minWidth: 800}}>
         <svg viewBox={`0 0 1000 ${height + 34}`} role="img" aria-label={bi("Fabric roll with transparent cutting overlays", "স্বচ্ছ কাটিং চিহ্নসহ কাপড়ের রোল")} className="block w-full">

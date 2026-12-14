@@ -1,12 +1,16 @@
 import createClient from "openapi-fetch";
 import type { components, paths } from "./schema";
 
+export const cloudDemo = process.env.NEXT_PUBLIC_CLOUD_DEMO === "true";
+// Give the hosted API time to start on the first request. Local failures can surface sooner.
+export const readTimeoutMs = cloudDemo ? 45_000 : 20_000;
+
 // Same-origin: Caddy (edge) or Next.js rewrites (dev/cloud) route /api to FastAPI. Types come from
 // docs/api/openapi.json via `pnpm gen:api`, so the contract is shared with the backend.
 export const api = createClient<paths>({
   baseUrl: "", credentials: "same-origin",
   fetch: (request) => request.method === "GET"
-    ? fetch(request, { signal: AbortSignal.any([request.signal, AbortSignal.timeout(20_000)]) })
+    ? fetch(request, { signal: AbortSignal.any([request.signal, AbortSignal.timeout(readTimeoutMs)]) })
     : fetch(request),
 });
 

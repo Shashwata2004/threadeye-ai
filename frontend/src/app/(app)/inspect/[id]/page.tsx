@@ -8,7 +8,7 @@ import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ProviderBadge } from "@/components/badges";
+import { FootageBadge, ProviderBadge } from "@/components/badges";
 import { MeasurementPanel } from "@/components/InspectionOperations";
 import { Button, inputClass } from "@/components/form";
 import { DefectCard, PointsMeter, YardTape } from "@/components/live/LivePanels";
@@ -795,10 +795,11 @@ export default function LiveInspectionPage() {
             {insp.roll.challan_no} · {insp.roll.supplier} → {insp.roll.buyer} · {insp.roll.rule_profile}
           </p>
         </div>
-        <ProviderBadge
-          name={`${insp.provider.display_name}${insp.provider.preset ? ` (${insp.provider.preset})` : ""}`}
-          simulated={insp.provider.is_simulated}
-        />
+        <div className="flex flex-wrap gap-2">
+          <ProviderBadge name={`${insp.provider.display_name}${insp.provider.preset ? ` (${insp.provider.preset})` : ""}`}
+            simulated={insp.provider.is_simulated} />
+          <FootageBadge simulated={insp.is_simulated} />
+        </div>
       </div>
 
       {error && (

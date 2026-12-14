@@ -1,7 +1,4 @@
-# M9 — presentation kit (preparation, not an event-completion claim)
-
-M7 model improvement and M8 final-submission/video production are outside the current request.
-Repository publication and release publishing are also excluded by the owner.
+# ThreadEye AI presentation kit
 
 ## Three-minute live pitch
 
@@ -12,9 +9,10 @@ Repository publication and release publishing are also excluded by the owner.
 - 1:10–1:45 — Show the buyer's 4-point score and evidence PDF. Every point has a size, location and reason.
   A supervisor can accept, claim or reject with an audit entry.
 - 1:45–2:20 — Show lot decision, supplier scorecard and claim pack; then cutting skip zones, usable yards,
-  supervisor approval and cutting-master acknowledgment.
-- 2:20–2:45 — Show daily reference verification and a real-model benchmark beside the simulated baseline.
-  Explicitly state misses. Four of seven faults found on the current demo roll is not factory-wide accuracy.
+  supervisor approval, cutting-master acknowledgment and **Mark work done**.
+- 2:20–2:45 — Open **Change ledger** to show who recorded each action. On **Mill scorecards**, explain why
+  three accepts and one accept with a claim give 75% mill pass rate and 100% QC acceptance. In the recorded
+  model replay, four of seven known faults were found. State the three misses and scope of that result.
 - 2:45–3:00 — Edge design keeps factory images local. The next validation is a paired manual/assisted pilot;
   do not claim measured savings that have not been collected.
 
@@ -37,6 +35,6 @@ Use real measurements; leave entries blank until rehearsed.
 
 ## Day-of checklist
 
-Charge laptop, bring charger and labels, verify the active detector and source, complete a reference
-check, prepare one finalized inspection for the fallback report walkthrough, confirm display scaling,
-and open the one-page handout. Physical rehearsals and presenting at Congress must be performed by the team.
+Charge the laptop, bring labels and confirm display scaling. Verify the hosted sign-in for each demo
+role and prepare one finalized sample inspection, its evidence PDF and a completed cutting sheet.
+Keep the [judge walkthrough](../submission/judge-access-note.md) and the one-page handout open.

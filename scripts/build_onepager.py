@@ -8,7 +8,9 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 from threadeye.reports.pdf import ThreadEyePDF  # noqa: E402
 
-pdf = ThreadEyePDF(simulated=True, provider_label="YOLOX-S / simulated baseline", title="ThreadEye AI · handout")
+pdf = ThreadEyePDF(
+    simulated=True, detections_simulated=False, provider_label="YOLOX-S", title="Congress handout"
+)
 pdf.add_page()
 for paragraph in (ROOT / "docs/congress/one-pager.md").read_text().split("\n\n"):
     heading = paragraph.startswith("# ")

@@ -59,13 +59,14 @@ def default_config() -> DocsConfig:
             (
                 "A challan contains multiple rolls. Register and QR-label each roll, inspect its "
                 "footage, confirm or reject AI flags, draw boxes for missed defects, then finalize "
-                "scoring and the human decision. Approved cutting plans and acknowledgements remain "
-                "traceable."
+                "scoring and the human decision. Follow cutting approval, receipt and completion, "
+                "then compare mill pass rate and QC acceptance rate on Mill scorecards."
             ),
             (
                 "একটি চালানে একাধিক রোল থাকে। প্রতিটির তথ্য ও QR লেবেল তৈরি, ভিডিও পরীক্ষা, AI সতর্কতা"
                 " গ্রহণ/বাতিল এবং বাদ পড়া ত্রুটিতে বক্স আঁকা যায়। এরপর স্কোর ও মানুষের সিদ্ধান্ত "
-                "সংরক্ষণ হয়। অনুমোদিত কাটিং ও গ্রহণের স্বীকৃতিও খুঁজে দেখা যায়।"
+                "সংরক্ষণ হয়। কাটিং অনুমোদন, নির্দেশনা গ্রহণ ও কাজ শেষ হওয়ার ধাপ দেখুন। মিলের "
+                "স্কোরকার্ডে মিলের পাসের হার ও QC গ্রহণের হার আলাদা দেখা যায়।"
             ),
         ),
         (
@@ -123,13 +124,13 @@ def default_config() -> DocsConfig:
             (
                 "Next.js, React, TypeScript and next-intl power the web app. FastAPI, SQLAlchemy and "
                 "PostgreSQL serve authenticated operations. ONNX Runtime handles detection; Recharts, "
-                "Chart.js, ECharts and Plotly visualize existing operational and evaluation data. "
+                "Chart.js and ECharts visualize operational data. Three.js renders the home page preview. "
                 "Docker/Caddy support edge deployment; Vercel hosts the cloud frontend and API."
             ),
             (
                 "ওয়েব অ্যাপে Next.js, React, TypeScript ও next-intl। FastAPI, SQLAlchemy ও PostgreSQL "
-                "দিয়ে অনুমতিভিত্তিক কাজ চলে। ONNX Runtime শনাক্তকরণ করে। Recharts, Chart.js, ECharts ও"
-                " Plotly বর্তমান ফল দেখায়। Docker/Caddy এজে এবং Vercel cloud frontend ও API চালায়।"
+                "দিয়ে অনুমতিভিত্তিক কাজ চলে। ONNX Runtime শনাক্তকরণ করে। Recharts, Chart.js ও ECharts"
+                " কাজের ফল দেখায়। Three.js হোম পেজের প্রিভিউ দেখায়। Docker/Caddy এজে এবং Vercel cloud frontend ও API চালায়।"
             ),
         ),
         (
@@ -154,15 +155,14 @@ def default_config() -> DocsConfig:
             "Validation and measurement",
             "যাচাই ও পরিমাপ",
             (
-                "Evaluation reports distinguish localization recall, correct-class recall, precision "
-                "and false alerts. Reference-video checks assess software-pipeline behavior, not "
-                "physical camera calibration. Roll-demo regression results and overall dataset results"
-                " answer different questions."
+                "Review the saved roll report for defect locations, reviewer corrections and four-point "
+                "scoring. The repository impact report records a lab replay in which the trained model "
+                "found four of seven known defects. Factory impact requires a separate field pilot."
             ),
             (
-                "মূল্যায়নে ত্রুটির অবস্থান ধরা, সঠিক শ্রেণি, precision ও ভুল সতর্কতা আলাদা থাকে। "
-                "রেফারেন্স ভিডিও সফটওয়্যার pipeline যাচাই করে, বাস্তব ক্যামেরার calibration নয়। রোল "
-                "demo regression ও পুরো dataset-এর ফলের অর্থ আলাদা।"
+                "রোল রিপোর্টে ত্রুটির অবস্থান, পরিদর্শকের সংশোধন ও চার-পয়েন্ট স্কোর দেখা যায়। "
+                "রিপোজিটরির ইমপ্যাক্ট রিপোর্টে পরীক্ষাগারের একটি ভিডিওতে মডেলটি সাতটির মধ্যে চারটি পরিচিত "
+                "ত্রুটি ধরেছে। কারখানার ফল জানতে আলাদা মাঠপর্যায়ের পরীক্ষা প্রয়োজন।"
             ),
         ),
         (

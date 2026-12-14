@@ -9,8 +9,9 @@ reports support Bangla and English.
 
 International AI Builders Congress 2026 · *Idea to Unicorn* · IndustrySphere AI → **Quality Vision**
 
-[Start the demo](#team-demo-with-supabase) · [Run offline](#quick-start-edge-box-works-offline) ·
-[Inspect a roll](#inspect-a-roll) · [Troubleshooting](#troubleshooting) · [Measurement and limits](#measurement-and-limits)
+[Live demo](https://threadeye-web.vercel.app) · [Judge walkthrough](docs/submission/judge-access-note.md) ·
+[Presentation video](https://youtu.be/dFBMcYwV3NI) · [Run offline](#quick-start-edge-box-works-offline) ·
+[Team setup](#team-demo-with-supabase) · [Troubleshooting](#troubleshooting)
 
 ## What runs the inspection
 
@@ -154,7 +155,7 @@ corresponding environment file. Use a disposable offline installation for the wa
 | Approve cutting | A supervisor selects the cutting policy and approves the current sheet for the latest eligible inspection. The roll must be accepted or accepted with a claim. A rejected delivery, a roll marked for return or a superseded inspection blocks approval. |
 | Receive and complete | In **Cutting work**, `cutting` acknowledges the current approved instructions, then marks the work done after cutting. Approval, receipt and completion have separate actors and timestamps. Use **Work done** to find completed rolls. |
 | Export a claim | A `merchandiser` or `admin` can generate a claim after the challan is signed **Accept with rejects** or **Reject** and at least one roll is rejected or accepted with a claim. The versioned ZIP preserves signed evidence, reports, photos, available clips and SHA-256 checksums. |
-| Review operations | `management` can review dashboard totals, mill scorecards, benchmark results and the audit ledger. `admin` manages users, machines, versioned buyer rules and provider defaults. |
+| Review operations | `management` can review dashboard totals, mill scorecards and the change ledger. `admin` manages users, machines, versioned buyer rules and provider defaults. |
 
 Search and page through deliveries by challan, roll, mill, buyer, dates or status. Workflow
 notifications cover receiving, inspection and cutting handoffs. The cutting map, strip and
@@ -176,7 +177,7 @@ A roll accepted with a claim counts against the mill's quality while remaining u
 | QC acceptance rate | Accepts including those with a claim ÷ signed QC decisions | 4/4 = **100%** |
 
 An empty denominator shows a dash. See [KPI definitions](docs/KPIS.md) for historical selection,
-combined mills, date filters, verification and the legacy API field.
+combined mills, date filters and the legacy API field.
 
 ## Measurement and limits
 
@@ -187,12 +188,10 @@ key yielded FAIL. The reported 43.461 seconds include model setup and headless p
 The replay measures localization on one simulated roll. Class accuracy, production throughput
 and factory savings require separate evidence. A class score is not a calibrated probability.
 
-- **Daily verification** compares a machine's configured reference roll against known results.
-  A RED result warns the inspector on that machine. Scheduled checks require a worker. Use manual
-  checks on Vercel.
-- **Benchmarks** require a held-out test manifest and support run comparison. Keep source donors
-  and backgrounds separate across data splits. Review exported labels, their provenance and
-  duplicates before training. A human confirmation alone does not establish independent ground truth.
+- In the app, open a finished roll to compare the marked defects, buyer score, signed QC decision
+  and cutting status. The **Change ledger** records who performed consequential actions.
+- For model evaluation evidence, use the [recorded replay](docs/impact/REPORT.md) and the
+  [dataset test report](data/model/test_report.json).
 - See the [pilot protocol](docs/impact/PILOT_PROTOCOL.md) for paired human and business measurements,
   the [validation record](docs/VALIDATION.md) for dated results and [milestones](docs/MILESTONES.md)
   for implementation history. The [original plan](docs/PLAN.md) records the initial scope.
@@ -215,7 +214,7 @@ flowchart LR
 The database, API, worker and web containers use an internal network. Video frames are sampled
 by fabric travel within each independently inspected roll. The [detector interface](backend/threadeye/core/providers.py)
 separates the trained provider from simulated detections. Import contracts restrict answer-key
-access. The worker handles verification, benchmark and clip jobs. PDFs are generated inline.
+access. The local worker runs scheduled jobs. PDFs are generated inline.
 
 ### Cloud demo on Vercel
 
@@ -224,6 +223,10 @@ projects configured for Tokyo (`hnd1`). Next.js forwards `/api` and `/health` to
 A daily GitHub Action calls the health endpoint. The [deploy script](scripts/deploy_vercel.sh)
 packages the stable model, ONNX CPU runtime and tracked videos, enables large functions and sets a
 300-second request limit. Inference advances in bounded requests. Vercel has no persistent worker.
+Both deployments support roll inspection, PDF reports, claim ZIPs, cutting and scorecards.
+Use the local app for direct MP4 registration, new defect MP4 exports and trained-model evaluation
+through the API. The hosted app plays evidence from the source video. First requests to the
+hosted environment may take longer while services start.
 
 For maintainers with the Vercel CLI, uv, rsync and a configured `.env.cloud`, apply pending
 migrations first. These commands have different deployment effects.

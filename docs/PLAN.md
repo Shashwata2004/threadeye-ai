@@ -1,6 +1,6 @@
 # ThreadEye AI: Build Plan (Idea to Unicorn · Quality Vision)
 
-Plan date: Sat 3 Oct 2026. Section numbers follow Section 14 of the brief. Sources: the brief, *ThreadEye_AI_Workflow_Bangla.pdf* (39 features, ethics, timeline, risks, demo script) and *ThreadEye_AI_Problem_Solution_Planning_Bangla.pdf* (we reuse its provider abstraction, mock mode, "no false confidence" and "no false AQL claim" rules, and A/B/C/D split; its scope is superseded).
+Historical plan dated Sat 3 Oct 2026. See the [current judge walkthrough](submission/judge-access-note.md) for the shipped UI and [README](../README.md) for the supported deployments. Section numbers follow Section 14 of the brief. Sources: the brief, *ThreadEye_AI_Workflow_Bangla.pdf* (39 features, ethics, timeline, risks, demo script) and *ThreadEye_AI_Problem_Solution_Planning_Bangla.pdf* (we reuse its provider abstraction, mock mode, "no false confidence" and "no false AQL claim" rules, and A/B/C/D split; its scope is superseded).
 
 ---
 
@@ -146,7 +146,7 @@ sequenceDiagram
 | Pure `threadeye.core` (sampler, mapper, deduper, filter, 4-point engine) with no I/O | Unit-testable, explainable step by step, runs identically in API, worker, CLI and cloud | Tech Exec (input → processing → output clarity, reliability) |
 | Append-only `inspection_events` + projections in **one transaction** + checkpoint + idempotency keys | Power cut loses nothing. Resume is idempotent. Projections can be rebuilt (proved by test). | Tech Exec (robustness), Impact (factory reality) |
 | Docker Compose, offline, no CDN, self-hosted fonts | Edge-first: images never leave the factory (buyer design confidentiality) | Scalability (infrastructure feasibility), Ethics (privacy) |
-| Benchmark + daily verification pages that reuse `evaluate.py` metrics | Data-driven claims, a measurement culture, and a camera-health story | Tech Exec, Presentation (data-driven), Impact (KPIs) |
+| Benchmark + daily verification pages proposed in the original plan using `evaluate.py` metrics | Data-driven claims, a measurement culture, and a camera-health story | Tech Exec, Presentation (data-driven), Impact (KPIs) |
 | Full chain: claim pack + cutting + scorecard | "Not just detection, a decision" (Workflow PDF §7) | Innovation (systems-level), Business (money saved) |
 | Rule profiles versioned per buyer; 4-point is configurable | Same product works for any buyer or country that uses 4-point | Business + Global readiness |
 | Same code on free cloud (Vercel + Supabase) | Working demo link at zero cost, while the core stays edge | Scalability (cloud readiness), Presentation |

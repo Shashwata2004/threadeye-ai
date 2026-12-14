@@ -8,7 +8,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
 import { useRef, useState } from "react";
-import { ProviderBadge } from "@/components/badges";
+import { FootageBadge, ProviderBadge } from "@/components/badges";
 import { InspectionEvidenceTools, MeasurementPanel } from "@/components/InspectionOperations";
 import { Button, inputClass } from "@/components/form";
 import { Lightbox, largePhoto } from "@/components/Lightbox";
@@ -206,10 +206,11 @@ export default function VerdictPage() {
             {t("lots.back")}
           </Link>
         </div>
-        <ProviderBadge
-          name={`${insp.provider.display_name}${insp.provider.preset ? ` (${insp.provider.preset})` : ""}`}
-          simulated={insp.provider.is_simulated}
-        />
+        <div className="flex flex-wrap gap-2">
+          <ProviderBadge name={`${insp.provider.display_name}${insp.provider.preset ? ` (${insp.provider.preset})` : ""}`}
+            simulated={insp.provider.is_simulated} />
+          <FootageBadge simulated={insp.is_simulated} />
+        </div>
       </div>
 
       {insp.system_verdict ? (

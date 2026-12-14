@@ -72,12 +72,14 @@
     }
   },
   "mode": {
-    "simulatedBanner": "SIMULATION MODE: simulated video and detections, not real AI",
+    "simulatedBanner": "DEFAULT DETECTOR: answer-key simulation",
     "sampleData": "Sample data",
     "provider": "Detector: {name}",
+    "simulatedFootage": "Simulated footage",
+    "cameraFootage": "Camera recording",
     "edge": "Edge box (offline)",
     "cloud": "Cloud demo",
-    "realModelBanner": "REAL AI: ThreadEye's trained detector · the camera video comes from the simulator"
+    "realModelBanner": "REAL AI: ThreadEye's trained detector is the default"
   },
   "nav": {
     "navigation": "Application navigation",

@@ -10,7 +10,7 @@ const localApi = /^http:\/\/(?:localhost|127\.0\.0\.1):\d+$/.test(apiOrigin ?? "
 const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
-  env: {NEXT_PUBLIC_ROLL_VIDEO_UPLOADS: process.env.VERCEL === "1" ? "false" : "true"},
+  env: {NEXT_PUBLIC_CLOUD_DEMO: process.env.VERCEL === "1" ? "true" : "false"},
   // The local proxy has to pass a full MP4 through and wait for the shared DB write.
   ...(localApi && {experimental: {proxyClientMaxBodySize: "100mb", proxyTimeout: 15 * 60 * 1000}}),
   async rewrites() {

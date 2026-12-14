@@ -346,3 +346,17 @@ the owner replied:
 
 Implementation and validation are recorded in docs/MILESTONES.md. Human reviews, field measurements,
 public release and live Congress participation must not be represented as already performed.
+
+## #008: Cutting, mill scorecards and submission review
+
+- Date: 2026-12-14
+- Tool: Codex
+
+The user reported that one cutting completion could disable all row actions, asked for completion
+to have a distinct badge, and asked to distinguish the mill pass rate from what QC permits the
+factory to use. Their example was three regular accepts and one accepted with a claim: mill pass
+rate 75%, QC acceptance 100%.
+
+The user then requested a read-only pre-submission audit in Bangla. After seeing the findings they
+authorized replacing the retired-page references with current features, addressing the medium-priority
+items, pushing to main and deploying to Vercel.

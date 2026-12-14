@@ -11,7 +11,7 @@ import { SampleBadge } from "@/components/badges";
 import { Button, inputClass } from "@/components/form";
 import { ClaimPackButton } from "@/components/ClaimPackButton";
 import { CorrectionReview, EditRollForm, RollFieldSuggestions, RollRegistration } from "@/components/RollRegistration";
-import { api, hasPerm, type LotVerdict } from "@/lib/api/client";
+import { api, cloudDemo, hasPerm, type LotVerdict } from "@/lib/api/client";
 import { errorDetail, useLot, useLotRolls, useLotVerdict, useMe } from "@/lib/api/hooks";
 import styles from "./lot.module.css";
 
@@ -390,7 +390,7 @@ export default function LotDetailPage() {
       {canWriteRolls && rolls && verdict && !isAcceptance(verdict?.decision?.decision ?? "") && (
         <RollRegistration lotId={lot.id} declared={lot.declared_rolls} registered={lot.rolls_registered}
           registeredNumbers={rolls?.map(roll => roll.mill_roll_no) ?? []}
-          allowVideos={process.env.NEXT_PUBLIC_ROLL_VIDEO_UPLOADS !== "false"} onSaved={refresh} />
+          allowVideos={!cloudDemo} onSaved={refresh} />
       )}
     </div>
   );

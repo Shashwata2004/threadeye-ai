@@ -7,6 +7,7 @@ import { BrandLink } from "@/components/BrandLink";
 import { Document, type DocumentData } from "@/components/docs/Document";
 import { LanguageToggle } from "@/components/LanguageToggle";
 import { ThemeToggle, useTheme } from "@/components/ThemeToggle";
+import { ApiError, readTimeoutMs } from "@/lib/api/client";
 import "@/styles/fabric.css";
 import "@/styles/docs.css";
 export default function DocsPage() {
@@ -14,13 +15,16 @@ export default function DocsPage() {
   const t = useTranslations();
   const q = useQuery({
     queryKey: ["public-docs"],
-    queryFn: async () => {
-      const r = await fetch("/api/v1/documentation", { cache: "no-store" });
-      if (!r.ok) throw new Error("unavailable");
+    queryFn: async ({ signal }) => {
+      const r = await fetch("/api/v1/documentation", {
+        cache: "no-store",
+        signal: AbortSignal.any([signal, AbortSignal.timeout(readTimeoutMs)]),
+      });
+      if (!r.ok) throw new ApiError(r.status, "Documentation unavailable");
       return r.json() as Promise<DocumentData>;
     },
     refetchInterval: 15000,
-    retry: false,
+    retry: (attempt, error) => attempt < 1 && (!(error instanceof ApiError) || error.status >= 500),
   });
   // Never retain content after an expired schedule or an unpublished response.
   const [expired, setExpired] = useState(false);
